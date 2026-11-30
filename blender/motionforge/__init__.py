@@ -124,7 +124,7 @@ class MOTIONFORGE_PG_params(bpy.types.PropertyGroup):
         name="Bone Map",
         description="Correspondence preset, or a custom bonemap file",
         items=[
-            ("MIXAMO_HERO", "Mixamo -> Biped Hero", "Mixamo clip onto the rigforge biped_hero DEF bones"),
+            ("MIXAMO_HERO", "Mixamo -> Biped Hero", "Mixamo clip onto the biped_hero DEF bones"),
             ("CUSTOM", "Custom", "Use the bonemap path below"),
         ],
         default="MIXAMO_HERO",
@@ -669,14 +669,11 @@ class MOTIONFORGE_OT_creature_solve(bpy.types.Operator):
 class MOTIONFORGE_OT_export_godot(bpy.types.Operator):
     bl_idname = "motionforge.export_godot"
     bl_label = "Export Game GLB"
-    bl_description = "Export via rigforge's game GLB path (needs rigforge enabled)"
+    bl_description = "Export the animated rig with Blender's glTF exporter"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        if not hasattr(bpy.ops.wm, "rigforge_game_export"):
-            self.report({"WARNING"}, "rigforge is not enabled; export from rigforge directly")
-            return {"CANCELLED"}
-        return bpy.ops.wm.rigforge_game_export("INVOKE_DEFAULT")
+        return bpy.ops.export_scene.gltf("INVOKE_DEFAULT")
 
 
 def _active_slotted_context(op, context):

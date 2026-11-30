@@ -43,4 +43,4 @@ commercial shipping.
 
 This repo (`motion`, command `motionforge`): MIT (`rust/`, `python/`, `tools/`,
 `tests/`, `docs/`), GPL-3.0-or-later (`blender/`). Content made with the tools
-is unaffected. `gamerig` (formerly `rigforge`) is GPL (tools only, same deal).
+is unaffected. `gamerig` (formerly `rigforge`, retired 2026-11-30) was GPL.

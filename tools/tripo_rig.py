@@ -157,7 +157,7 @@ def main():
     ap.add_argument("--unfuse-tool", default="", help="path to unfuse.py (default: the sibling meshkit repo, or $UNFUSE_PY)")
     ap.add_argument("--clips", action="append", default=[], help="a human's clip library (GLB or folder), repeatable")
     ap.add_argument("--pick", default="", help="motionforge animate --pick: which clips, and their names")
-    ap.add_argument("--method", default="", choices=["", "auto", "skintokens", "gamerig", "rigforge", "body", "creature-rig", "motion"],
+    ap.add_argument("--method", default="", choices=["", "auto", "skintokens", "body", "creature-rig", "motion"],
                     help="delegate rigging stage via unified `autorig` CLI (`--method`)")
     for tool in ("autorig", "blender", "skintokens", "motionforge", "weights", "rfcheck"):
         ap.add_argument(f"--{tool}", default="")

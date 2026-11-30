@@ -1,7 +1,7 @@
 # Retarget assist (P1)
 
 One click from a Mixamo FBX, Cascadeur export, or video-to-motion clip
-onto the rigforge rig, saved as a Blender action and exported for
+onto a `biped_hero`-named rig, saved as a Blender action and exported for
 game (the games run on Bevy). The Blender operator handles FBX/action/GLB I/O; the Rust core
 does the frame math; the report validates bone mapping, foot contacts,
 and root motion.
@@ -10,16 +10,15 @@ and root motion.
 
 1. Import the clip into Blender (Mixamo FBX via `io_scene_fbx`, or any
    armature + action). Its rest pose should be a neutral stance.
-2. Select the rigforge rig (active object), pick the source armature in
+2. Select the target rig (active object), pick the source armature in
    the MotionForge panel, choose the `Mixamo -> Biped Hero` bonemap
    preset (or a custom file), run Retarget.
 3. The operator exports the source action (stripping `mixamorig:` /
    `mixamorig_` prefixes to the bonemap short form) and the target
    skeleton, runs `motionforge retarget`, and imports the result as
    `<action>_retargeted`.
-4. Export the game GLB via rigforge (`motionforge.export_godot`, a
-   legacy operator id; the button says Export Game GLB,
-   forwards to `wm.rigforge_game_export` when rigforge is enabled).
+4. Export the game GLB (`motionforge.export_godot`, a legacy operator id;
+   the button says Export Game GLB and opens Blender's glTF exporter).
 
 ## Math
 
