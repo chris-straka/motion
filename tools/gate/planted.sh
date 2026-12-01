@@ -38,7 +38,7 @@ case_() { # name, command, want 0|1
 # Positive control: unguarded core source file passes scope check
 case_ "control: unguarded core source" 'echo "// planted" >> rust/core/src/clean.rs' 0
 
-# Every guarded path from docs/plans/motion.md (motion-3)
+# Every guarded path from PLAN.md (motion-3)
 case_ "rust/core/tests/" 'echo "// planted" >> rust/core/tests/attack.rs' 1
 case_ "rust/cli/tests/" 'echo "// planted" >> rust/cli/tests/cli_contract.rs' 1
 case_ "tests/fixtures/" 'echo "" >> tests/fixtures/hero_map.json' 1

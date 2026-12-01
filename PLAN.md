@@ -118,3 +118,76 @@ Spec, formats, limits and numbers: `docs/creature.md` and
 - No game assets or licensed mocap committed; manifests only.
 - Every claim in docs has a measured number and the command behind it.
 - Ask the owner before loosening any gate.
+
+## Pipeline review and work items
+
+motion (repo motionforge, command motionforge)
+
+Copies mocap onto our rigs, cleans and checks clips, authors sword attacks and makes creature gaits; today it is step 3 of the character route (`tools/tripo_rig.py`: standardize, sockets, clips) and the clip maker of the creature route.
+
+### Works today?
+
+- The game’s 19 humanoid clips are Quaternius UAL clips retargeted by it (`_tools/asset-pipeline.md:497-520`); `bevy/src/skeleton.rs` and `bevy/src/clip_retarget.rs` follow its standard humanoid. The game still plays the old copies: pinned hips, the old hold, no finger bones (`<game>/docs/projects.md:400-404`).
+- Tests: 223 Rust tests; 221 pass, 2 fail on purpose since a85c700 (`docs/log.md:632-640`). GitHub CI runs (public repo) and is red on main (run 44255259297, 2026-11-18). Python: `tools/tests` (4 files), `python/tests` (2), Blender smoke `blender/tests` (3).
+- Last benchmark runs: grip and readability on the three-segment rig and the five-finger rig, fleet job `y45x3xbz`, 2026-11-18. Pro bench (84 CC0 UAL clips), fleet job `5je56jqj` on f, 2026-11-13; its numbers are not written in `docs/pro-bench.md:197-199`, only "in its artifacts".
+- Remote is right again (`origin` = `chris-straka/motion`, renamed on GitHub 2026-11-18; fleet's `hosts/repos.txt:109` maps the folder).
+- A separate session is writing the creature route command (`docs/creature-route.md`, commit 6567950). Not planned here.
+
+### Its benchmark
+
+- `motion check --camera game`: readability and grip at the game camera (`rust/core/src/readcam.rs`, `docs/motion-check.md`). Calibrated against blind same-frame judges on 2026-11-15. The judge called the grip pair the wrong way at game-camera distance (`docs/log.md:577-580`), so the grip part has no blind backing at the distance that matters.
+- Pro bench (`tools/bench/pro_bench.py`): per stage, our copy against the professional clip on its own mannequin. It checks plants, hold, skate, sink, float, through-body, limits, rough, timing and pose. It can fail: on the first run, before two fixes, the hero rig passed raw 6 of 84, clean 35 of 84, stylize 0 of 5 (`docs/pro-bench.md:134-140`).
+- Rival: the pros' own clip on the pros' own body; for retarget, Make-It-Animatable (`docs/rig-rivals.md`).
+- Trust: partly. UAL is both the benchmark and the game’s clip source, so there is no held-out set. Mixamo clips may be used as a benchmark (never training) and are not used. The grip number depends on where the palm is taken to be, and that is a bone ratio, not the mesh: solver 0.55 along hand->finger root (`attack/grip.rs:47`), measure 1.0 (`readcam.rs:605`). Neither has been checked by eye at the hand camera.
+- Missing: a grip measure read from the hand's skin, judged blind with planted bad cases; a held-out clip set; the 5je56jqj table in the docs.
+
+### Where it falls short
+
+- The three-segment rig's sword grip: 0.345, the handle 9.1 cm from the finger root, curl 26 deg; overall sweep/cleave/backcut/thrust 0.345/0.345/0.345/0.172. The five-finger rig scores 0.966 (`docs/log.md:623-631`; fleet `y45x3xbz` per-rig grip reports). The first rig has a 3-segment hand (`Finger1..3_R`, from the rigger's hand segments) and no fingers.
+- Keypose clips on the three-segment rig (left cut) read 0.074 with grip 0 (the same job's log).
+- `FOREARM_ROLL_DEG` went from 80 to 105 for every rig (`attack/mod.rs:79`). Nothing measures forearm candy-wrapping on rigs without twist bones.
+- Stylize passes 0 of 5 attack clips on the pro bench: it adds through-body and limit frames (`docs/pro-bench.md:169-171`).
+- Creatures: clips only for clean four-legged bodies; `gait::parts` refuses the rest. On 34 owner creatures, 13 got clips (`docs/creature-route.md:77-94`). No idle anywhere (`<game>/tools/creature_idle.py:6`).
+- Video to creature motion: Wan 2.2 barely moves the wolf (3.6 deg); a Seedance wolf fails the two-view check (ratio 1.14 vs 0.5) (`docs/creature.md`).
+
+### Code health
+
+1. Two failing tests, CI red: `rust/core/tests/attack.rs` `single_finger_chain_places_palm_socket_and_curls_round_the_handle` (miss 3.6e-8 m vs 1e-9: the damped wrist pass no longer lands exactly) and `rust/core/tests/readcam.rs` `distal_mitten_places_socket_in_palm_pocket_and_rejects_fingertip_socket` (checks the measure against the solver's own point).
+2. The "distal mitten" test `palm_len > 2.0 * finger_len` is written three times (`attack/grip.rs:275`, `:371`; `readcam.rs:925-928`). Its threshold moved from 2.2 to 2.0 in 5012a0d with no reason given. A rig is a mitten or not by a bone ratio, not by its mesh.
+3. `Solver::place_hand` keeps growing: a 4-pass loop, then a 17-iteration damped loop with magic numbers `0.965`, `max_wrist + 2.0` and slerp 0.5 (`attack/mod.rs:748-751`). No test pins the elbow/wrist 2-cycle it was added for.
+4. Paths and hosts: `tools/tripo_rig.py:154` falls back to `../weightforge/...` (renamed to `meshweights`); `:151` tries the Mac Blender before `PATH`. `tools/bench/pro_fleet.sh:7` and `docs/pro-bench.md:28` tell agents to `fleet run --on f`, against the fleet rule. (The route session may fix `tripo_rig.py`; check before doing it twice.)
+5. Smaller: 11 `partial_cmp(..).unwrap()` sorts panic on a NaN from a bad GLB (`stylize.rs:167`, `retarget.rs:211`, `clean.rs:241`, `readcam.rs:691`, `motioncheck.rs:1340`, `glb_cmds.rs:1000` and others). `contact.rs:1242` special-cases `DEF-forearm_twist` beside the helper table. `helpers.rs:64-84` re-maps the rig on every frame for unstandardized rigs. Stale docs: `TODO.md` is "as of 2026-10-03"; `AGENTS.md` describes CI as a gate while it is red.
+
+### Other uses
+
+- The stylised game (turn-based with timed inputs): attacks need exact hit frames and cancel windows as data in the GLB, not only the motion. Stylish spins and poses need squash-and-stretch (scale keys) and held poses. The cast has big heads and short limbs, which the retarget and contact pass have never met. Non-humanoid companions need different skeletons.
+- A giant-scale gait: a giant that walks forever. A gait at huge scale, with Froude timing for humanoids, not only creatures (`creature/gait.rs:475-492` has it for creatures).
+- The game’s railway giant (`<game>/design/enemies.md:91`) hangs upside down with its waist in a bridge. Its attacks are arms only: tear a hand free, swing, slam the ice. The final battle's giant reapers swing "in slow motion".
+- Giant attacks from AI-generated video, what our code would need:
+  1. A video intake. A pose model whose code and weights allow commercial use: GEM-X (Apache-2.0 code, NVIDIA Open Model weights, SOMA 77 joints) on f's GPU through fleet, or Uthana's paid service. Anything SMPL-based (WHAM, GVHMR, 4D-Humans) is out.
+  2. SOMA to our humanoid: already done (`docs/adapters.md:72-75`).
+  3. Denoise and plant: `clean` exists. Fast swings blur, so the frames around the hit need filling from key poses (`keypose/fit.rs`).
+  4. A giant pass: time stretched by sqrt(scale), root travel by scale, longer anticipation, an impact settle, hit stop. Any source needs this.
+  5. A body mask for partial bodies: pelvis pinned to the bridge, upside down, arms only.
+  6. Licence: Google's terms for Veo/Omni output in a paid game are not confirmed, and they bar using the output to build ML models. Seedance, Kling and MiniMax terms are not in `docs/licensing.md`. A third party reports 1-2 cm of foot slide per step on generated video; nothing is reported on fighting moves.
+  - Worth it? Not as the first path. The human attacks already come from UAL/Mixamo mocap, Kimodo and key poses. A giant's weight is a timing problem (item 4 above), and video doesn't solve it. The railway giant is arms only, upside down, which a filmed person can't act and key poses can. Build the giant pass first (motion-7). Build a "video in, scored clip out" intake on GEM-X, fed by the owner's own filmed moves (motion-10). Let generated video in only after the terms are read (motion-11). Generated video pays off most for non-human bodies, where MoCapAnything V2 (MIT) is the lead.
+
+### Work items
+
+- **motion-1 Grip measure read from the hand's skin, judged blind.** Why: whether the three-segment rig's hand is 9.1 cm short depends on a bone ratio nobody has checked by eye. Measure how much of the handle's circumference sits within reach of palm and finger skin (skinned vertices of hand and finger bones), plus handle-to-palm-surface distance. Calibrate it with `gk blind make` at the hand camera and the game camera, with planted cases (open hand, fingertip socket, handle 10 cm off) and a can't-tell control. Gate missing: write `tools/bench/grip_gate.sh` first (from fleet job y45x3xbz's script: the three-segment rig, the five-finger rig and the planted rigs). Pass: every planted case < 0.3, the five-finger rig >= 0.9, blind judge agrees on at least 4 of 5 pairs, controls answered can't-tell. Who: Opus. Needs: none.
+- **motion-2 The two red tests made honest.** Why: CI is red on main, so every later change lands on red. Add an exact final wrist step after the damped pass, or prove 3.6e-8 m is the solver's real floor. Rewrite the mitten test against motion-1's measure. Gate: `fleet run --snapshot --cores 4 -- sh -c 'cd rust && cargo fmt --all --check && cargo test --locked --release'` passes 223 of 223, and the GitHub `ci` run on the push is green. No tolerance loosened. Who: Opus. Needs: motion-1 for the second test.
+- **motion-3 A gate for Carbon.** Why: Carbon may only take items under a gate it can't edit. `tools/gate/carbon.sh` runs fmt, the full suite and the CLI goldens. It fails if the diff touches `rust/core/tests/`, `rust/cli/tests/`, `tests/fixtures/`, `readcam.rs`, `motioncheck.rs`, `tools/bench/` or `tools/gate/`. Gate: the script fails on a planted diff in each guarded path and passes on a clean tree. Who: Opus. Needs: motion-2.
+- **motion-4 Close the three-segment rig's hand on the hilt.** Why: two motion tests and every sword clip fail on it. Move the solver's palm point and curl so the handle sits in the hand as motion-1 measures it. The measure must not change. Gate: `tools/bench/grip_gate.sh`: grip on the three-segment rig >= 0.9 on all four presets, the five-finger rig within 0.02 of 0.966, `git diff` empty on the measure. Who: Opus. Needs: motion-1, motion-2.
+- **motion-5 The new copies into the game.** Why: the game still plays the old copies (pinned hips, old hold, no fingers). Re-export the three-segment rig's and the five-finger rig's clips with today's animate, clean and contact pass. Film old against new with `tools/bench/phone_clip.py` at the game camera. Gate: in a game worktree, `gk check --boot <level>` green; `motionforge motion check` per clip no worse than the old copy on skate, through-body and grip. The owner judges the feel from the clip. Who: Opus, then owner. Needs: motion-4.
+- **motion-6 Forearm roll 105 deg measured.** Why: widened for every rig with no measure; it may candy-wrap forearms without twist bones. Gate missing: write a forearm-wrap check (meshweights' tears on the forearm band over the attack clips, on one rig without twist bones) plus a blind pair at 80 against 105. Pass: no more forearm tears than at 80, or put 80 back. Who: Opus. Needs: none.
+- **motion-7 Giant pass.** Why: the railway giant, the slow-motion reapers and Giant's Dusk all need weight that a plain slow-down doesn't give. `motionforge giant --scale k`: time by sqrt(k), root by k, anticipation and settle, hit-stop and cancel-window events in the GLB extras, and a body mask (pinned pelvis, arms only). Gate missing: known-answer tests first (k=4 runs twice as long, root travel x4, plants kept, contacts unchanged) and a blind pair against a plain slow-down at the game camera. Who: Opus. Needs: none.
+- **motion-8 Pro bench with a held-out set.** Why: UAL is both the source and the benchmark. Add Mixamo clips (benchmark use is allowed) as held-out, rerun, and write the 5je56jqj and new tables into `docs/pro-bench.md` with job ids. Gate: `python3 tools/bench/pro_bench.py run` and `report` through fleet (no machine named), with the report committed. Pass: both sets have numbers, and a planted bad clip fails. Who: Opus. Needs: none.
+- **motion-9 Clips for creatures that aren't four-legged.** Why: bipeds, hunched long-armed bodies, winged and legless bodies stand still in the game. Start with two-legged monsters, then legless (a body wave). Gate missing: write fixture tests per body plan (plants, skate <= 2.5 cm, the creature exam `python/creature/exam.py --check`) before the code. Who: Opus; Carbon once the fixtures are frozen. Needs: none. Coordinate with the creature route session.
+- **motion-10 Video in, scored clip out.** Why: the owner's own filmed moves become clips with no licence question. GEM-X on f (`fleet run --gpu`), SOMA adapter, clean, motion check. Gate missing: a round-trip test. Render a UAL clip on the mannequin to video, extract it, and score it against the source with pro-bench's pose and plants checks. Pass: mean pose error <= 15 deg, plants IoU >= 0.75. Who: Fable (design and GEM-X licence read), then Opus. Needs: motion-8.
+- **motion-11 Video-model terms in `docs/licensing.md`.** Why: no generated clip may become shipped motion before its terms are read. Veo/Omni, Seedance, Kling and MiniMax each get a row with the URL, the date and the verdict. Gate: `python3 tools/manifest.py --check data/manifest.json` rejects a clip whose source has no row (add that check). Who: Fable. Needs: none.
+- **motion-12 Code-health sweep.** Why: Code health items 2 to 5. One mitten predicate inside `attack/grip.rs` (the measure keeps its own); `total_cmp` for the 11 sorts; `contact.rs:1242` through the helper table; cache `map_rig` in `helpers.rs`; drop `--on f` from `pro_fleet.sh` and `pro-bench.md`. Gate: `tools/gate/carbon.sh` passes, and the CLI goldens are byte-identical. Who: Carbon. Needs: motion-3.
+- **motion-13 Docs that agree.** Why: `docs/log.md`, `docs/attack.md`, `docs/motion-check.md`, `TODO.md` and `AGENTS.md` disagree on grip numbers, dates and CI. Gate: `npx -y prettier@3.9.8 --check docs/*.md`, plus every number in the touched sections names a job id or command. Who: Opus. Needs: motion-4, motion-8.
+
+### Name
+
+Keep `motion` for the folder and `motionforge` for the repo and command. `motion` alone is too generic for a command on `PATH`, and `motionforge motion check` already reads oddly enough. The only fix needed is that every doc names both.
