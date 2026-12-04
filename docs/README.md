@@ -14,6 +14,7 @@ Active design specs, contracts, benchmarks, and archived R&D logs for `motion` (
 
 - [Clip & Skeleton Format](clip-format.md) — JSON schemas for clips, skeletons, retarget maps, AutoPose effectors, and weights.
 - [GLB Rig Adapters](adapters.md) — `standardize`, `pose-test`, and `animate` asset-pipeline contracts and humanoid mapping.
+- [Clip Sets](clip-sets.md) — The clip library (`clip-lib`) and foot-plant markers (`markers`) a game reads beside it.
 - [Joint Limits](limits.md) — Target joint swing/twist bounds and how adapters/solvers check them.
 - [Licensing Policy](licensing.md) — Approved/blocked mocap and AI-video data sources enforced by the manifest gate.
 

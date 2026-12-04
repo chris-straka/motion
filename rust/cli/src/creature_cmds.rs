@@ -12,6 +12,7 @@ use motion_core::creature::gait;
 use motion_core::creature::glbanim::clip_to_glb;
 use motion_core::creature::motion::{exam_motion, training_poses};
 use motion_core::creature::profile::Creature;
+use motion_core::creature::reach::{reach, ReachParams};
 use motion_core::creature::rigcheck::{from_glb, Options};
 use motion_core::creature::solve::{solve, SolveParams};
 use motion_core::glb::Document;
@@ -504,19 +505,35 @@ pub fn cmd_compare(cmd: &Cmd) -> Result<String, (i32, String)> {
     Ok(r)
 }
 
-/// creature-clips --creature c.json --glb-in rig.glb --glb-out out.glb
-/// [--clips idle,attack] [--fps 24]
+/// creature-clips --glb-in rig.glb --glb-out out.glb [--creature c.json]
+/// [--clips idle,attack] [--fps 24] [--replace] [idle style flags]
 ///
 /// An idle and an attack for a creature of any body plan (two-legged,
 /// winged, many-limbed, legless), its parts read from the skeleton's
 /// shape; bones a planted foot hangs from stay still. The clips go into
-/// the rig given (its own joints, by name), beside any clips it has.
+/// the rig given (its own joints, by name), beside any clips it has. With
+/// no `--creature` the profile is read from the rig itself.
 pub fn cmd_clips(cmd: &Cmd) -> Result<String, (i32, String)> {
-    let c = load_creature(cmd)?;
+    let (gi, go) = (cmd.required("glb-in")?, cmd.required("glb-out")?);
+    let mut doc = Document::read(gi).map_err(|e| (2, format!("glb-in: {}", e)))?;
+    let c = match cmd.get("creature") {
+        Some(_) => load_creature(cmd)?,
+        None => {
+            let opts = Options {
+                forward: parse_forward(cmd.get("forward"))?,
+                view_size: 64,
+                name: "creature".into(),
+            };
+            from_glb(&doc, &opts)
+                .map_err(|e| (3, format!("{}: no creature profile: {}", gi, e)))?
+                .creature
+        }
+    };
     let fps = parse_f64(cmd, "fps", 24.0)?;
     if !(fps > 0.0 && fps <= 1e4) {
         return Err((1, "--fps must be in (0, 1e4]".into()));
     }
+    let style = idle_style(cmd)?;
     let body = anybody::read(&c);
     let name = |b: usize| c.skeleton.bones[b].name.as_str();
     let list = |bones: &[usize]| {
@@ -546,26 +563,30 @@ pub fn cmd_clips(cmd: &Cmd) -> Result<String, (i32, String)> {
             "stands on its feet"
         }
     ));
-    let (gi, go) = (cmd.required("glb-in")?, cmd.required("glb-out")?);
-    let mut doc = Document::read(gi).map_err(|e| (2, format!("glb-in: {}", e)))?;
     let have: Vec<String> = doc
         .array("animations")
         .iter()
         .filter_map(|a| a.get("name").and_then(|n| n.as_str()).map(str::to_string))
         .collect();
     let wanted = cmd.get("clips").unwrap_or("idle,attack");
+    let replace = cmd.flag("replace");
     for clip_name in wanted.split(',').filter(|s| !s.is_empty()) {
         if have.iter().any(|h| h == clip_name) {
-            return Err((
-                1,
-                format!("the rig already has a clip named '{}'", clip_name),
-            ));
+            if !replace {
+                return Err((
+                    1,
+                    format!(
+                        "the rig already has a clip named '{}' (--replace to make it again)",
+                        clip_name
+                    ),
+                ));
+            }
+            doc.array_mut("animations")
+                .retain(|a| a.get("name").and_then(|n| n.as_str()) != Some(clip_name));
+            doc.compact();
         }
         let (clip, note) = match clip_name {
-            "idle" => (
-                anybody::idle(&c, &body, (3.0 * fps).round() as usize, fps),
-                String::new(),
-            ),
+            "idle" => (anybody::idle(&c, &body, &style, fps), String::new()),
             "walk" => {
                 let s = anybody::walk_stride(&c, &body, fps).map_err(|e| (3, e))?;
                 let note = format!(
@@ -604,4 +625,82 @@ pub fn cmd_clips(cmd: &Cmd) -> Result<String, (i32, String)> {
     doc.write(go).map_err(|e| (3, e))?;
     r.push_str(&format!("glb: {}\n", go));
     Ok(r)
+}
+
+/// The idle's style from `--period --breaths --breath --sway --arm-breath`
+/// and the relaxed arms from `--arm-out --arm-bend --arm-pronate`.
+fn idle_style(cmd: &Cmd) -> Result<anybody::IdleStyle, (i32, String)> {
+    let d = anybody::IdleStyle::default();
+    let period = parse_f64(cmd, "period", d.period)?;
+    if !(period > 0.0 && period <= 600.0) {
+        return Err((1, "--period must be in (0, 600] seconds".into()));
+    }
+    let breaths = parse_usize(cmd, "breaths", d.breaths)?;
+    if breaths == 0 {
+        return Err((1, "--breaths must be at least 1".into()));
+    }
+    let arm_breath = match cmd.get("arm-breath") {
+        Some(_) => Some(parse_f64(cmd, "arm-breath", 0.0)?),
+        None => None,
+    };
+    let out = match cmd.get("arm-out") {
+        Some(_) => Some(parse_f64(cmd, "arm-out", 0.0)?),
+        None => None,
+    };
+    let bend = parse_f64(cmd, "arm-bend", 0.0)?;
+    let pronate = parse_f64(cmd, "arm-pronate", 0.0)?;
+    let relax = (out.is_some() || bend != 0.0 || pronate != 0.0).then_some(anybody::ArmRelax {
+        out,
+        bend,
+        pronate,
+    });
+    Ok(anybody::IdleStyle {
+        period,
+        breaths,
+        breath: parse_f64(cmd, "breath", d.breath)?,
+        sway: parse_f64(cmd, "sway", d.sway)?,
+        arm_breath,
+        relax,
+    })
+}
+
+/// creature-reach --glb-in rig.glb --glb-out out.glb [--side R] [--name grab]
+/// [--reach 0.30] [--at 0.50] [--secs 1.6] [--lean 10] [--fps 24]
+///
+/// A reach-and-grab clip on the rig's own arm (`creature::reach`).
+pub fn cmd_reach(cmd: &Cmd) -> Result<String, (i32, String)> {
+    let (gi, go) = (cmd.required("glb-in")?, cmd.required("glb-out")?);
+    let d = ReachParams::default();
+    let side = match cmd.get("side").unwrap_or("R") {
+        "L" => 'L',
+        "R" => 'R',
+        other => return Err((1, format!("--side must be L or R, got '{}'", other))),
+    };
+    let p = ReachParams {
+        side,
+        name: cmd.get("name").unwrap_or(&d.name).to_string(),
+        reach: parse_f64(cmd, "reach", d.reach)?,
+        at: parse_f64(cmd, "at", d.at)?,
+        secs: parse_f64(cmd, "secs", d.secs)?,
+        lean: parse_f64(cmd, "lean", d.lean)?,
+        fps: parse_f64(cmd, "fps", d.fps)?,
+    };
+    if !(p.secs > 0.0 && p.secs <= 600.0) {
+        return Err((1, "--secs must be in (0, 600]".into()));
+    }
+    if !(p.fps > 0.0 && p.fps <= 1e4) {
+        return Err((1, "--fps must be in (0, 1e4]".into()));
+    }
+    let doc = Document::read(gi).map_err(|e| (2, format!("glb-in: {}", e)))?;
+    let (out, report) = reach(&doc, &p).map_err(|e| (3, format!("{}: {}", gi, e)))?;
+    out.write(go).map_err(|e| (3, e))?;
+    let cm = report
+        .miss_m
+        .map(|m| format!("{:.0}", m * 100.0))
+        .join(", ");
+    Ok(format!(
+        "=== motionforge creature-reach ===\nclip {}: {} joints, {} frames at {} fps ({} s)\n\
+         hand from its target at the reach, the hold's end, the mouth: {} cm\nglb: {}\n",
+        p.name, report.joints, report.frames, p.fps, p.secs, cm, go
+    ))
 }

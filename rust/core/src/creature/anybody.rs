@@ -345,26 +345,140 @@ fn axis_toward(c: &Creature, b: usize, want: Vec3, fallback: Vec3) -> Vec3 {
     }
 }
 
-/// Standing and breathing, `frames` long at `fps`, looping: the free part
+/// How an idle breathes and stands. [`IdleStyle::default`] is the idle's
+/// own look: one 3 s breath a loop, the chest 3°, the neck and head
+/// looking 8° about.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IdleStyle {
+    /// One breath, seconds.
+    pub period: f64,
+    /// Breaths in one loop; the head looks about once a loop.
+    pub breaths: usize,
+    /// How far the free front chain below the neck rises, degrees in all.
+    pub breath: f64,
+    /// How far the neck and head turn, degrees in all.
+    pub sway: f64,
+    /// How far the arms (wings, fins) swing with each breath, degrees;
+    /// `None`: 4, or 14 for a body that stands on nothing.
+    pub arm_breath: Option<f64>,
+    /// Arms hanging relaxed instead of in their rest pose.
+    pub relax: Option<ArmRelax>,
+}
+
+impl Default for IdleStyle {
+    fn default() -> Self {
+        IdleStyle {
+            period: 3.0,
+            breaths: 1,
+            breath: 3.0,
+            sway: 8.0,
+            arm_breath: None,
+            relax: None,
+        }
+    }
+}
+
+impl IdleStyle {
+    /// Frames in one loop at `fps`.
+    pub fn frames(&self, fps: f64) -> usize {
+        (self.period * self.breaths.max(1) as f64 * fps)
+            .round()
+            .max(1.0) as usize
+    }
+}
+
+/// A relaxed hang for the arms of an idle: a rig's rest pose holds them out
+/// (an A- or T-pose), which reads stiff in a standing creature.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArmRelax {
+    /// Lower each upper arm to this angle from straight down, degrees
+    /// (an arm already lower stays); `None` keeps its height.
+    pub out: Option<f64>,
+    /// Bend each elbow forward, degrees.
+    pub bend: f64,
+    /// Turn the palms in toward the body, degrees, spread over the upper
+    /// arm (35%), the forearm (55%) and the hand (10%).
+    pub pronate: f64,
+}
+
+/// An arm's upper arm, forearm and hand: a chain of four bones or more
+/// starts at a shoulder (a clavicle), which stays.
+fn arm_parts(arm: &[usize]) -> (usize, Option<usize>, Option<usize>) {
+    let k = usize::from(arm.len() >= 4);
+    (arm[k], arm.get(k + 1).copied(), arm.get(k + 2).copied())
+}
+
+/// Pose one relaxed arm: the palms turned in, the upper arm lowered (and
+/// `swing` degrees lower still, its breath), the elbow bent forward.
+fn relax_arm(c: &Creature, p: &mut Poser, arm: &[usize], relax: &ArmRelax, swing: f64) {
+    let up = Vec3::new(0.0, 0.0, 1.0);
+    let down = up.scale(-1.0);
+    let (upper, fore, hand) = arm_parts(arm);
+    // +1 on the creature's left, -1 on its right; the palms turn the
+    // mirror way on each side.
+    let side = if (c.skeleton.bones[upper].head - c.skeleton.bones[c.root()].head).dot(left_of(c))
+        >= 0.0
+    {
+        1.0
+    } else {
+        -1.0
+    };
+    let out_dir = left_of(c).scale(side);
+    let d = dir_of(c, upper);
+    let drop = relax.out.map_or(0.0, |want| {
+        let out = detmath::atan2(d.dot(out_dir), d.dot(down)).to_degrees();
+        (out - want).max(0.0)
+    });
+    // Turning about it takes the arm from out at the side toward down.
+    let lower = out_dir.cross(down).normalized();
+    let twist = |share: f64| side * relax.pronate * share;
+    p.add(upper, d, twist(0.35));
+    // The elbow bends about the creature's side axis as the dropped upper
+    // arm carries it: the axis given to the poser is in the upper arm's
+    // turned frame, so the bend is the same at any drop.
+    let carried = Quat::from_axis_angle(lower, drop.to_radians())
+        .mul(Quat::from_axis_angle(d, twist(0.35).to_radians()));
+    p.add(upper, lower, drop + swing);
+    if let Some(fore) = fore {
+        let bend_axis = carried
+            .conj()
+            .rotate_vec(down.cross(c.forward).normalized());
+        p.add(fore, dir_of(c, fore), twist(0.55));
+        p.add(fore, bend_axis, relax.bend);
+    }
+    if let Some(hand) = hand {
+        p.add(hand, dir_of(c, hand), twist(0.10));
+    }
+}
+
+/// Standing and breathing, looping, `style.frames(fps)` long: the free part
 /// of the front chain rises and falls, the head looks about, a tail sways,
-/// arms and wings hang and stir. A body that stands on nothing sways
-/// along its whole length and beats its fins or wings.
-pub fn idle(c: &Creature, body: &Body, frames: usize, fps: f64) -> Clip {
+/// arms and wings hang and stir (or hang relaxed and swing a little with
+/// each breath, `style.relax`). A body that stands on nothing sways along
+/// its whole length and beats its fins or wings.
+pub fn idle(c: &Creature, body: &Body, style: &IdleStyle, fps: f64) -> Clip {
     let up = Vec3::new(0.0, 0.0, 1.0);
     let down = up.scale(-1.0);
     let front = body.free_front();
     let back = body.free_back();
+    let frames = style.frames(fps);
+    let breaths = style.breaths.max(1) as f64;
     let mut out = Vec::with_capacity(frames);
     for f in 0..frames {
         let t = f as f64 / frames as f64;
-        let s1 = detmath::sin(TAU * t);
+        let s1 = detmath::sin(TAU * t * breaths);
         let mut p = Poser::new(c);
-        if let Some((head, rest)) = front.split_last() {
-            if !rest.is_empty() {
-                p.pitch_chain(rest, 3.0 * s1);
+        if let Some(&head) = front.last() {
+            // the body below the neck breathes; the neck and head look about
+            let look = if front.len() >= 3 { 2 } else { 1 };
+            let (chest, neck) = front.split_at(front.len() - look);
+            // (breathing in, an upright chest leans forward a little)
+            if !chest.is_empty() {
+                p.pitch_chain(chest, -style.breath * s1);
             }
-            p.yaw(*head, 8.0 * detmath::sin(TAU * t + 0.6));
-            p.pitch(*head, -2.5 * s1);
+            p.yaw_chain(neck, style.sway * detmath::sin(TAU * t + 0.6));
+            // the head keeps its gaze as the chest moves
+            p.pitch(head, style.breath * 2.5 / 3.0 * s1);
         }
         for (i, &b) in back.iter().enumerate() {
             let k = back.len() as f64;
@@ -376,14 +490,20 @@ pub fn idle(c: &Creature, body: &Body, frames: usize, fps: f64) -> Clip {
                 p.yaw(b, 3.0 * detmath::sin(TAU * t + 0.5 * i as f64));
             }
         }
+        let amount = style
+            .arm_breath
+            .unwrap_or(if body.floats { 14.0 } else { 4.0 });
         for (k, arm) in body.arms.iter().enumerate() {
+            if let Some(relax) = &style.relax {
+                relax_arm(c, &mut p, arm, relax, amount * s1);
+                continue;
+            }
             let phase = if k % 2 == 0 { 0.0 } else { 0.5 };
             let top = arm[0];
-            let amount = if body.floats { 14.0 } else { 4.0 };
             p.add(
                 top,
                 axis_toward(c, top, up, c.forward),
-                amount * detmath::sin(TAU * (t + phase)),
+                amount * detmath::sin(TAU * (t * breaths + phase)),
             );
             if let Some(&elbow) = arm.get(1) {
                 p.add(elbow, axis_toward(c, elbow, down, c.forward), 3.0 * s1);
@@ -1025,7 +1145,10 @@ mod tests {
         let b = read(&c);
         assert!(!c.feet.is_empty());
         let still = fk(&c.skeleton, &rest(c.skeleton.len()));
-        for clip in [idle(&c, &b, 72, 24.0), attack(&c, &b, 24, 24.0)] {
+        for clip in [
+            idle(&c, &b, &IdleStyle::default(), 24.0),
+            attack(&c, &b, 24, 24.0),
+        ] {
             for frame in &clip.frames {
                 let posed = fk(&c.skeleton, frame);
                 for &foot in &c.feet {
@@ -1156,7 +1279,7 @@ mod tests {
     fn the_idle_loops() {
         let c = biped();
         let b = read(&c);
-        let clip = idle(&c, &b, 72, 24.0);
+        let clip = idle(&c, &b, &IdleStyle::default(), 24.0);
         // one step past the last frame is the first again: the change from
         // the last to the first is no bigger than from one frame to the next
         let step = |a: &Frame, z: &Frame| {
@@ -1169,6 +1292,74 @@ mod tests {
         let wrap = step(&clip.frames[71], &clip.frames[0]);
         let inner = step(&clip.frames[0], &clip.frames[1]);
         assert!(wrap <= inner * 1.5 + 1e-12, "wrap {} inner {}", wrap, inner);
+    }
+
+    #[test]
+    fn a_styled_idle_breathes_as_often_as_asked_and_still_loops() {
+        let c = biped();
+        let b = read(&c);
+        let style = IdleStyle {
+            period: 1.5,
+            breaths: 2,
+            breath: 1.2,
+            sway: 2.5,
+            arm_breath: Some(0.0),
+            relax: None,
+        };
+        let clip = idle(&c, &b, &style, 24.0);
+        assert_eq!(clip.frames.len(), 72);
+        // two breaths: the chest is back where it started half way through
+        let chest = b.free_front()[0];
+        let turn = |f: usize| clip.frames[f].poses[chest].quat;
+        assert!(turn(0).angle_to(turn(36)) < 1e-9);
+        assert!(turn(0).angle_to(turn(9)) > 0.1f64.to_radians());
+        // no arm swing asked: the arms keep their rest pose
+        for arm in &b.arms {
+            for f in &clip.frames {
+                assert!(f.poses[arm[0]].quat.angle_to(Quat::IDENTITY) < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn relaxed_arms_hang_at_the_angle_asked_with_the_elbows_forward() {
+        let c = biped();
+        let b = read(&c);
+        assert_eq!(b.arms.len(), 2);
+        let style = IdleStyle {
+            arm_breath: Some(0.0),
+            relax: Some(ArmRelax {
+                out: Some(20.0),
+                bend: 15.0,
+                pronate: 30.0,
+            }),
+            ..IdleStyle::default()
+        };
+        let clip = idle(&c, &b, &style, 24.0);
+        let down = Vec3::new(0.0, 0.0, -1.0);
+        let rest = fk(&c.skeleton, &rest(c.skeleton.len()));
+        for frame in [&clip.frames[0], &clip.frames[40]] {
+            let posed = fk(&c.skeleton, frame);
+            for arm in &b.arms {
+                let (upper, fore, _) = arm_parts(arm);
+                let fore = fore.unwrap();
+                let dir = (posed[fore].head - posed[upper].head).normalized();
+                let from_down = detmath::acos(dir.dot(down)).to_degrees();
+                let was =
+                    detmath::acos((rest[fore].head - rest[upper].head).normalized().dot(down))
+                        .to_degrees();
+                assert!(was > 30.0, "the fixture's arms start out ({} deg)", was);
+                assert!(
+                    (from_down - 20.0).abs() < 1.0,
+                    "upper arm {} deg from down",
+                    from_down
+                );
+                // the forearm swings forward of the upper arm's line
+                let hand = arm[arm.len() - 1];
+                let reach = posed[hand].head - posed[fore].head;
+                assert!(reach.dot(c.forward) > 0.0);
+            }
+        }
     }
 
     fn foot_world_track(c: &Creature, s: &Stride, foot: usize) -> Vec<Vec3> {

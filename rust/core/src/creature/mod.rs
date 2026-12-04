@@ -16,6 +16,7 @@ pub mod gait;
 pub mod glbanim;
 pub mod motion;
 pub mod profile;
+pub mod reach;
 pub mod rigcheck;
 pub mod rng;
 pub mod solve;

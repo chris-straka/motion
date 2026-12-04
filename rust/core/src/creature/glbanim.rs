@@ -26,10 +26,14 @@ pub fn clip_to_glb(doc: &Document, clip: &Clip, name: &str) -> Result<Document, 
         let node = rig
             .find(&b.name)
             .ok_or_else(|| format!("bone \"{}\" is not a node of the GLB", b.name))?;
+        // A uniform scale (an armature node sized to the game) turns nothing:
+        // rotations carry over as they are, and the root's move is divided
+        // by its parent's scale below.
         let (_, _, s) = rig.rest_world[node].decompose();
-        if (s.x - 1.0).abs() > 1e-3 || (s.y - 1.0).abs() > 1e-3 || (s.z - 1.0).abs() > 1e-3 {
+        let tol = 1e-3 * s.x.abs().max(1.0);
+        if s.x <= 0.0 || (s.y - s.x).abs() > tol || (s.z - s.x).abs() > tol {
             return Err(format!(
-                "node \"{}\" is scaled ({:?}); scaled joints are unsupported",
+                "node \"{}\" is scaled unevenly or mirrored ({:?}); only a uniform scale is supported",
                 b.name, s
             ));
         }
@@ -80,8 +84,12 @@ pub fn clip_to_glb(doc: &Document, clip: &Clip, name: &str) -> Result<Document, 
                     None => (Mat3::identity(), Vec3::ZERO),
                 },
             };
+            let pscale = rig.parent[nodes[i]].map_or(1.0, |pn| rig.rest_world[pn].decompose().2.x);
             let local_rot = prot.transpose().mul_mat(world_rot[i]);
-            let local_t = prot.transpose().mul_vec(world_pos[i] - ppos);
+            let local_t = prot
+                .transpose()
+                .mul_vec(world_pos[i] - ppos)
+                .scale(1.0 / pscale);
             tracks[i].push(Trs {
                 t: if i == root {
                     local_t
@@ -106,9 +114,40 @@ mod tests {
     use crate::fixture::{humanoid, Naming};
     use crate::rig::Animation;
 
+    /// The fixture under an armature node scaled to `k` (a model sized
+    /// to the game by its scene root).
+    fn scaled(k: f64) -> crate::glb::Document {
+        use crate::json::Json;
+        let mut doc = humanoid(Naming::Mixamo, false, false).unwrap();
+        let roots: Vec<Json> = doc.json.get("scenes").and_then(Json::as_arr).unwrap()[0]
+            .get("nodes")
+            .and_then(Json::as_arr)
+            .unwrap()
+            .to_vec();
+        let n = doc.array("nodes").len();
+        doc.array_mut("nodes").push(Json::obj(vec![
+            ("name", Json::str("Armature")),
+            ("children", Json::Arr(roots)),
+            ("scale", Json::Arr(vec![Json::num(k); 3])),
+        ]));
+        let scenes = doc.array_mut("scenes");
+        scenes[0].set("nodes", Json::Arr(vec![Json::num(n as f64)]));
+        doc
+    }
+
+    #[test]
+    fn a_uniformly_scaled_armature_is_carried_through() {
+        written_animation_reproduces_clip_joint_positions_on(scaled(2.5));
+    }
+
     #[test]
     fn written_animation_reproduces_clip_joint_positions() {
-        let doc = humanoid(Naming::Mixamo, false, false).unwrap();
+        written_animation_reproduces_clip_joint_positions_on(
+            humanoid(Naming::Mixamo, false, false).unwrap(),
+        );
+    }
+
+    fn written_animation_reproduces_clip_joint_positions_on(doc: crate::glb::Document) {
         let built = from_glb(
             &doc,
             &Options {

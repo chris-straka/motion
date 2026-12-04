@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::time::Instant;
 
+mod clip_cmds;
 mod creature_cmds;
 mod glb_cmds;
 mod keypose_cmd;
@@ -55,6 +56,9 @@ commands:\n\
   creature-compare  score a solved clip against its truth, bone by bone\n\
   creature-gait     a quadruped's parts, a walk and a lunge on its own skeleton, its range of motion\n\
   creature-clips    an idle, a walk, and an attack for a creature of any body plan, on its own skeleton\n\
+  creature-reach    a reach-and-grab clip on a creature's own arm (IK)\n\
+  clip-lib       an animated rig reduced to its skeleton and clips (a clip library)\n\
+  markers        foot-plant markers of a rig's gait clips (JSON beside the GLB)\n\
 \n\
 retarget flags:\n\
   --source <clip> --target <skeleton|clip> --map <bonemap> --output <clip>\n\
@@ -185,7 +189,23 @@ creature-gait flags:\n\
   [--frames 24] [--fps 24] [--rom <weightforge pose set .ron>]\n\
 \n\
 creature-clips flags:\n\
-  --creature <creature> --glb-in <rig glb> --glb-out <glb> [--clips idle,walk,attack,sweep] [--fps 24]\n\
+  --glb-in <rig glb> --glb-out <glb> [--creature <creature> (default: read from the rig)] [--forward auto|+x|-x|+y|-y]\n\
+  [--clips idle,walk,attack,sweep] [--fps 24] [--replace (make clips the rig has again)]\n\
+  idle: [--period <s> (one breath, 3)] [--breaths <n> (a loop, 1; the head looks about once)]\n\
+  [--breath <deg> (chest, 3)] [--sway <deg> (neck and head, 8)] [--arm-breath <deg> (arm swing; 4, 14 afloat)]\n\
+  relaxed arms: [--arm-out <deg> (upper arms down to this from vertical)] [--arm-bend <deg> (elbows forward)]\n\
+  [--arm-pronate <deg> (palms in)]\n\
+\n\
+creature-reach flags:\n\
+  --glb-in <rig glb> --glb-out <glb> [--side L|R (R)] [--name grab] [--reach 0.30 (in front of the head)]\n\
+  [--at 0.50 (target height, share of the model's)] [--secs 1.6] [--lean 10 (deg)] [--fps 24]\n\
+\n\
+clip-lib flags:\n\
+  --input <animated rig glb> --output <library glb>\n\
+\n\
+markers flags:\n\
+  --glb <rig glb> (repeatable; writes <name>.markers.json beside it) [--out <json> (one --glb)]\n\
+  [--check (compare with the files, write nothing)] [--loops walk,jog,run] [--once land] [--format clip-markers]\n\
 \n\
 global: --help/-h, --version/-v, --time (wall ms on stderr)\n";
 
@@ -245,6 +265,8 @@ fn is_bool_flag(key: &str) -> bool {
             | "walk"
             | "force"
             | "align-views"
+            | "replace"
+            | "check"
             | "time"
             | "help"
             | "h"
@@ -763,6 +785,9 @@ fn real_main(argv: &[String]) -> (i32, Option<String>) {
             "creature-compare" => creature_cmds::cmd_compare(&args),
             "creature-gait" => creature_cmds::cmd_gait(&args),
             "creature-clips" => creature_cmds::cmd_clips(&args),
+            "creature-reach" => creature_cmds::cmd_reach(&args),
+            "clip-lib" => clip_cmds::cmd_clip_lib(&args),
+            "markers" => clip_cmds::cmd_markers(&args),
             other => Err((1, format!("unknown command '{}'; try --help", other))),
         },
         Err(e) => Err(e),

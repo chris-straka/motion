@@ -141,8 +141,9 @@ feet sliding; kept to set beside `walk`) are plain forward kinematics.
 
 ## An idle and an attack for any body plan
 
-`creature-clips --creature c.json --glb-in rig.glb --glb-out out.glb
-[--clips idle,attack,sweep]` (`rust/core/src/creature/anybody.rs`, 2026-11-18)
+`creature-clips --glb-in rig.glb --glb-out out.glb [--creature c.json]
+[--clips idle,attack,sweep] [--replace]` (`rust/core/src/creature/anybody.rs`, 2026-11-18;
+with no `--creature` the profile is read from the rig itself)
 gives every body the gait can't read (two-legged, winged, many-limbed,
 legless, or four-legged with a profile that dropped a joint) something to
 stand in and something to strike with, and a four-legged body its idle.
@@ -154,9 +155,29 @@ skintokens' creature route calls it after the gait ([archive/creature-route.md](
   head; a child with a partner as far out on the other side never does).
   Side chains holding a foot are legs, the rest arms (arms, wings, fins). A
   bone with a planted foot below it is held.
-- **idle** (3 s, loops): the free part of the front chain breathes (3
-  degrees), the head looks about (8), a tail sways, arms stir; a body on
-  no feet sways along its length and beats its fins or wings.
+- **idle** (3 s, loops): the free part of the front chain below the neck
+  breathes (3 degrees), the neck and head look about (8), a tail sways,
+  arms stir; a body on no feet sways along its length and beats its fins
+  or wings. Its style is set by `--period` (one breath, s), `--breaths`
+  (a loop), `--breath`, `--sway` and `--arm-breath` (degrees). Arms held
+  out by the rig's rest pose hang relaxed with `--arm-out` (upper arms down
+  to that angle from vertical), `--arm-bend` (elbows forward) and
+  `--arm-pronate` (palms in, over upper arm, forearm and hand); each breath
+  then swings the upper arms `--arm-breath` degrees. The idle the owner's
+  creatures were given by a per-game script (2026-11) is `--period 3.6
+  --breaths 2 --breath 1.2 --sway 2.5 --arm-breath 0`: on a relaxed-arm
+  biped the two agree to 1.3 degrees a joint (the head's gaze counter-pitch)
+  and under 1 mm in joint position; on other bodies they differ where the
+  script went by bone names and local axes (a tail it left still, a bone
+  roll that flipped its lean) and this goes by the body's shape and world
+  axes.
+- **reach** (`creature-reach --glb-in rig.glb --glb-out out.glb [--side R]
+  [--name grab] [--reach 0.30] [--at 0.50] [--secs 1.6] [--lean 10]`,
+  `rust/core/src/creature/reach.rs`): one arm (`DEF-arm.00N.<side>` or the
+  standard humanoid's) reaches out in front of the head at `--at` of the
+  model's height, holds, pulls back to the mouth and returns, solved per
+  frame by damped cyclic coordinate descent; the upper spine leans in. It
+  prints how far the hand ends from each target.
 - **attack** (1 s, rest to rest): rear, then strike. The free front chain
   lifts 18 degrees and drives down 32, the head 12 and 18; the tail goes
   against it. The strikers are the free arms when they come as a pair, else

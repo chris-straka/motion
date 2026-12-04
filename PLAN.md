@@ -147,7 +147,7 @@ Copies mocap onto our rigs, cleans and checks clips, authors sword attacks and m
 - Keypose clips on the three-segment rig (left cut) read 0.074 with grip 0 (the same job's log).
 - `FOREARM_ROLL_DEG` went from 80 to 105 for every rig (`attack/mod.rs:79`). Nothing measures forearm candy-wrapping on rigs without twist bones.
 - Stylize passes 0 of 5 attack clips on the pro bench: it adds through-body and limit frames (`docs/pro-bench.md:169-171`).
-- Creatures: clips only for clean four-legged bodies; `gait::parts` refuses the rest. On 34 owner creatures, 13 got clips (`docs/creature-route.md:77-94`). No idle anywhere (`<game>/tools/creature_idle.py:6`).
+- Creatures: clips only for clean four-legged bodies; `gait::parts` refuses the rest. On 34 owner creatures, 13 got clips (`docs/creature-route.md:77-94`). Any body gets an idle from `creature-clips --clips idle`; an arm named in the creature rig or the standard humanoid gets a reach from `creature-reach` (`docs/creature.md`).
 - Video to creature motion: Wan 2.2 barely moves the wolf (3.6 deg); a Seedance wolf fails the two-view check (ratio 1.14 vs 0.5) (`docs/creature.md`).
 
 ### Code health

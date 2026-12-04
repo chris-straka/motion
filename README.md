@@ -53,14 +53,19 @@ motionforge animate --input std.glb --clips clips/ --output animated.glb \\
 motionforge attack --rig std.glb --preset cleave|backcut|sweep|thrust|all --output out.glb [--grips grips.ron]
 motionforge motion check rigged.glb [--clip NAME] [--camera game --blade-pose socket] [--json]
 motionforge giant --input animated.glb --output giant.glb --scale 4.0 [--mask full|arms-only] [--pin-pelvis]
-motionforge creature-clips --creature c.json --glb-in rig.glb --glb-out out.glb --clips idle,walk,attack
+motionforge creature-clips --glb-in rig.glb --glb-out out.glb --clips idle,walk,attack [--creature c.json] [--replace]
+motionforge creature-reach --glb-in rig.glb --glb-out out.glb [--side R] [--name grab]
+motionforge clip-lib --input animated.glb --output clips.glb
+motionforge markers --glb rig.glb [--check] [--loops walk,jog,run] [--once land] [--format clip-markers]
 motionforge grip --input lib-with-weapon-clips.glb --output lib.glb
 motionforge pose-test --input std.glb --output poses.glb --sheet sheet.png [--clips clips/]
 motionforge fixture-glb --output test.glb --naming mixamo|plain|def [--twisted] [--walk]
 motionforge adapter standardize|animate|pose-test IN.glb OUT.glb RESULT.json [flags]
 ```
 
-The GLB commands and the assetgen `adapter` contract are in
+`clip-lib` and `markers` (a game's shared clip set and its foot-plant
+markers) are in [docs/clip-sets.md](docs/clip-sets.md). The GLB commands
+and the assetgen `adapter` contract are in
 `docs/adapters.md` (standard humanoid skeleton, mapping rules, limits).
 `animate` ends with the **contact pass** (`docs/contact.md`): collision
 proxies fitted to the character's mesh, two-bone arm IK that eases the

@@ -578,6 +578,28 @@ pub fn acos(x: f64) -> f64 {
     2.0 * (df + w)
 }
 
+/// Deterministic `atan2(y, x)`, built on [`asin`] and [`acos`] (each used
+/// where it is well conditioned). 0 at the origin and for non-finite input.
+pub fn atan2(y: f64, x: f64) -> f64 {
+    let r = (x * x + y * y).sqrt();
+    if r == 0.0 || !r.is_finite() {
+        return 0.0;
+    }
+    let (s, c) = ((y / r).abs().min(1.0), (x / r).clamp(-1.0, 1.0));
+    let a = if c.abs() < 0.7 {
+        acos(c)
+    } else if c > 0.0 {
+        asin(s)
+    } else {
+        2.0 * PIO2_HI - asin(s)
+    };
+    if y < 0.0 {
+        -a
+    } else {
+        a
+    }
+}
+
 // -------------------------------------------------------------------- exp
 
 const LN2HI: f64 = 6.93147180369123816490e-01; // 0x3fe62e42, 0xfee00000
@@ -715,6 +737,23 @@ mod tests {
         assert_eq!(exp(-800.0), 0.0);
         assert_eq!(exp(800.0), f64::INFINITY);
         assert!(exp(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn atan2_matches_platform() {
+        for &y in &[-3.0, -1.0, -1e-9, 0.0, 1e-9, 0.5, 1.0, 2.0] {
+            for &x in &[-3.0, -1.0, -0.2, 0.0, 0.2, 1.0, 4.0] {
+                if x == 0.0 && y == 0.0 {
+                    assert_eq!(atan2(y, x), 0.0);
+                    continue;
+                }
+                let (got, want) = (atan2(y, x), y.atan2(x));
+                assert!(
+                    (got - want).abs() < 1e-15,
+                    "atan2({y}, {x}) {got} vs {want}"
+                );
+            }
+        }
     }
 
     #[test]
