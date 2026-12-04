@@ -50,7 +50,8 @@ pub struct Body {
     pub arms: Vec<Vec<usize>>,
     /// Per bone: a planted foot is somewhere below it.
     pub held: Vec<bool>,
-    /// The body stands on nothing (no feet in the profile).
+    /// The body stands on nothing: no feet in the profile, lying along the
+    /// ground and touching it with no limb (a fish, a flyer).
     pub floats: bool,
     /// Longest side of the skeleton's bounds.
     pub size: f64,
@@ -313,13 +314,29 @@ pub fn read(c: &Creature) -> Body {
             }
         }
     }
+    // Standing on nothing the profile found is not floating when the body
+    // stands upright (a robed figure: its legs are under the cloth) or a
+    // side chain from a raised body reaches down to the ground (legs whose
+    // feet went unread).
+    let upright = match (front.first(), front.last()) {
+        (Some(&a), Some(&z)) => {
+            let d = c.skeleton.bones[z].tail - c.skeleton.bones[a].head;
+            d.z > (d.x * d.x + d.y * d.y).sqrt()
+        }
+        _ => false,
+    };
+    let low = |z: f64, share: f64| z <= c.ground + share * c.height;
+    let on_ground = arms.iter().any(|arm| {
+        !low(c.skeleton.bones[arm[0]].head.z, 0.2)
+            && arm.iter().any(|&b| low(c.skeleton.bones[b].tail.z, 0.05))
+    });
     Body {
+        floats: c.feet.is_empty() && !upright && !on_ground,
         front,
         back,
         legs,
         arms,
         held,
-        floats: c.feet.is_empty(),
         size,
     }
 }
@@ -461,6 +478,22 @@ pub fn idle(c: &Creature, body: &Body, style: &IdleStyle, fps: f64) -> Clip {
     let down = up.scale(-1.0);
     let front = body.free_front();
     let back = body.free_back();
+    // The head is the top of the free front: the bones past it (a snout, a
+    // jaw hanging forward) go where it turns them. A floating body's front
+    // runs level, so there it is the tip.
+    let rise = |b: usize| c.skeleton.bones[b].head.z;
+    let peak = front
+        .iter()
+        .map(|&b| rise(b))
+        .fold(f64::NEG_INFINITY, f64::max);
+    let end = if body.floats {
+        front.len()
+    } else {
+        front
+            .iter()
+            .rposition(|&b| rise(b) >= peak - 0.02 * body.size)
+            .map_or(0, |i| i + 1)
+    };
     let frames = style.frames(fps);
     let breaths = style.breaths.max(1) as f64;
     let mut out = Vec::with_capacity(frames);
@@ -468,10 +501,10 @@ pub fn idle(c: &Creature, body: &Body, style: &IdleStyle, fps: f64) -> Clip {
         let t = f as f64 / frames as f64;
         let s1 = detmath::sin(TAU * t * breaths);
         let mut p = Poser::new(c);
-        if let Some(&head) = front.last() {
+        if let Some(&head) = front.get(end.wrapping_sub(1)) {
             // the body below the neck breathes; the neck and head look about
-            let look = if front.len() >= 3 { 2 } else { 1 };
-            let (chest, neck) = front.split_at(front.len() - look);
+            let look = if end >= 3 { 2 } else { 1 };
+            let (chest, neck) = front[..end].split_at(end - look);
             // (breathing in, an upright chest leans forward a little)
             if !chest.is_empty() {
                 p.pitch_chain(chest, -style.breath * s1);
@@ -1292,6 +1325,54 @@ mod tests {
         let wrap = step(&clip.frames[71], &clip.frames[0]);
         let inner = step(&clip.frames[0], &clip.frames[1]);
         assert!(wrap <= inner * 1.5 + 1e-12, "wrap {} inner {}", wrap, inner);
+    }
+
+    #[test]
+    fn the_idle_turns_the_head_not_the_snout_hanging_past_it() {
+        let mk = |name: &str, parent: Option<usize>, h: [f64; 3], t: [f64; 3]| Bone {
+            name: name.into(),
+            parent,
+            head: Vec3::new(h[0], h[1], h[2]),
+            tail: Vec3::new(t[0], t[1], t[2]),
+        };
+        // upright on two legs; the head tops the body and its snout runs
+        // forward and down from there in three small bones
+        let bones = vec![
+            mk("hips", None, [0.0, 0.0, 1.0], [0.0, 0.0, 1.1]),
+            mk("spine", Some(0), [0.0, 0.0, 1.1], [0.0, -0.05, 1.5]),
+            mk("neck", Some(1), [0.0, -0.05, 1.5], [0.0, -0.1, 1.7]),
+            mk("head", Some(2), [0.0, -0.1, 1.75], [0.0, -0.22, 1.66]),
+            mk("snout1", Some(3), [0.0, -0.22, 1.66], [0.0, -0.35, 1.62]),
+            mk("snout2", Some(4), [0.0, -0.35, 1.62], [0.0, -0.4, 1.55]),
+            mk("snout3", Some(5), [0.0, -0.4, 1.55], [0.0, -0.42, 1.5]),
+            mk("leg.L", Some(0), [0.15, 0.0, 1.0], [0.15, 0.0, 0.0]),
+            mk("leg.R", Some(0), [-0.15, 0.0, 1.0], [-0.15, 0.0, 0.0]),
+        ];
+        let skeleton = Skeleton { bones };
+        let (lo, hi) = skeleton_bounds(&skeleton);
+        let c = crate::creature::profile::build(
+            "snout",
+            skeleton,
+            vec![7, 8],
+            Vec3::new(0.0, -1.0, 0.0),
+            lo,
+            hi,
+            64,
+        );
+        let b = read(&c);
+        assert_eq!(b.free_front(), vec![1, 2, 3, 4, 5, 6], "{:?}", b);
+        let clip = idle(&c, &b, &IdleStyle::default(), 24.0);
+        let most = |bone: usize| {
+            clip.frames
+                .iter()
+                .map(|f| turn_deg(f.poses[bone].quat))
+                .fold(0.0, f64::max)
+        };
+        // the neck and head look about; the snout goes where they turn it
+        assert!(most(2) > 1.0 && most(3) > 1.0, "{} {}", most(2), most(3));
+        for snout in 4..7 {
+            assert!(most(snout) < 1e-9, "bone {} turns {}", snout, most(snout));
+        }
     }
 
     #[test]

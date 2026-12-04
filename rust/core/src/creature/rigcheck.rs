@@ -489,6 +489,30 @@ pub struct Built {
     pub pruned: Vec<String>,
 }
 
+/// Of a joint's short child chains (`digits`), the one that is its head:
+/// at a joint on the centre line (`lateral` from it at most `centre`), the
+/// most central chain rising above it, since horns, spikes and shoulders
+/// come in pairs off the line. None at a hand, out to the side. Without
+/// this a neck top whose head and horns all start close by read as a hand,
+/// and the head was folded away (no idle could turn it).
+fn head_chain(
+    digits: &[Vec<usize>],
+    at: usize,
+    heads: &[Vec3],
+    lateral: impl Fn(usize) -> f64,
+    centre: f64,
+) -> Option<usize> {
+    if lateral(at) > centre {
+        return None;
+    }
+    digits
+        .iter()
+        .enumerate()
+        .filter(|(_, sub)| sub.iter().any(|&j| heads[j].z > heads[at].z))
+        .min_by(|a, b| lateral(a.1[0]).total_cmp(&lateral(b.1[0])))
+        .map(|(k, _)| k)
+}
+
 pub fn from_glb(doc: &Document, opts: &Options) -> Result<Built, String> {
     let rig = Rig::from_doc(doc)?;
     let joints = rig.joints();
@@ -555,15 +579,28 @@ pub fn from_glb(doc: &Document, opts: &Options) -> Result<Built, String> {
         }
         out
     }
+    // Facing (from the mesh alone), needed here for the centre line.
+    let (forward, reason) = match opts.forward {
+        Some(f) => (Vec3::new(f.x, f.y, 0.0).normalized(), "given".to_string()),
+        None => guess_forward(&mesh, lo, hi),
+    };
+    let side = forward.cross(Vec3::new(0.0, 0.0, 1.0)).normalized();
+    let root_head = (0..nj).find(|&j| jparent[j].is_none()).map(|j| heads[j]);
     for i in 0..nj {
         if !keep[i] || jparent[i].is_none() {
             continue;
         }
-        let digits: Vec<Vec<usize>> = kids(&keep, i)
+        let mut digits: Vec<Vec<usize>> = kids(&keep, i)
             .into_iter()
             .map(|c| subtree(&jparent, &keep, c))
             .filter(|sub| sub.iter().all(|&j| (heads[j] - heads[i]).length() <= hand))
             .collect();
+        let lateral = |j: usize| root_head.map_or(0.0, |r| (heads[j] - r).dot(side).abs());
+        if digits.len() >= 3 {
+            if let Some(k) = head_chain(&digits, i, &heads, lateral, 0.1 * height) {
+                digits.remove(k);
+            }
+        }
         if digits.len() >= 3 {
             for sub in digits {
                 for j in sub {
@@ -715,16 +752,10 @@ pub fn from_glb(doc: &Document, opts: &Options) -> Result<Built, String> {
     }
     feet.sort();
 
-    // Facing.
-    let (forward, reason) = match opts.forward {
-        Some(f) => (Vec3::new(f.x, f.y, 0.0).normalized(), "given".to_string()),
-        None => guess_forward(&mesh, lo, hi),
-    };
     checks.forward = forward;
     checks.forward_reason = reason;
 
     // Symmetry about the plane through the root along forward/up.
-    let side = forward.cross(Vec3::new(0.0, 0.0, 1.0)).normalized();
     let root_head = skeleton.bones[0].head;
     let off_axis = 0.05 * height;
     let tol = 0.06 * height;
@@ -1019,6 +1050,26 @@ mod tests {
         assert!(!kept.verts.is_empty(), "everything was dropped");
         let (lo, _) = kept.bounds();
         assert!(lo.z.is_finite());
+    }
+
+    #[test]
+    fn a_head_among_horns_is_no_finger_but_a_hand_has_no_head() {
+        let v = Vec3::new;
+        // a neck top on the centre line: a pair of horns, a head, a spike
+        let heads = vec![
+            v(0.0, 0.0, 1.0),     // 0 the neck top
+            v(0.06, 0.0, 1.12),   // 1 horn
+            v(-0.06, 0.0, 1.12),  // 2 horn
+            v(0.01, -0.05, 1.08), // 3 head
+            v(0.0, 0.08, 0.98),   // 4 spike, backward and down
+        ];
+        let digits = vec![vec![1], vec![2], vec![3], vec![4]];
+        let lateral = |j: usize| heads[j].x.abs();
+        assert_eq!(head_chain(&digits, 0, &heads, lateral, 0.1), Some(2));
+        // the same joints out at the side are a hand: every digit folds
+        let hand: Vec<Vec3> = heads.iter().map(|&h| h + v(0.4, 0.0, 0.0)).collect();
+        let lateral = |j: usize| hand[j].x.abs();
+        assert_eq!(head_chain(&digits, 0, &hand, lateral, 0.1), None);
     }
 
     #[test]

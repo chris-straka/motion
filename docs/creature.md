@@ -154,7 +154,10 @@ skintokens' creature route calls it after the gait ([archive/creature-route.md](
   goes on (an only child always does, so a head held to one side stays the
   head; a child with a partner as far out on the other side never does).
   Side chains holding a foot are legs, the rest arms (arms, wings, fins). A
-  bone with a planted foot below it is held.
+  bone with a planted foot below it is held. The head is the top of the
+  free front chain (a snout or jaw hanging forward past it goes where it
+  turns); on a neck top among horns or spikes the most central chain
+  rising above it is the head, never a folded finger.
 - **idle** (3 s, loops): the free part of the front chain below the neck
   breathes (3 degrees), the neck and head look about (8), a tail sways,
   arms stir; a body on no feet sways along its length and beats its fins
@@ -169,8 +172,10 @@ skintokens' creature route calls it after the gait ([archive/creature-route.md](
   biped the two agree to 1.3 degrees a joint (the head's gaze counter-pitch)
   and under 1 mm in joint position; on other bodies they differ where the
   script went by bone names and local axes (a tail it left still, a bone
-  roll that flipped its lean) and this goes by the body's shape and world
-  axes.
+  roll that flipped its lean, a robed body it swayed as if floating, a
+  "head" that was a leg's top or a flipped rig's hem) and this goes by the
+  body's shape and world axes. On the 37 creatures and townsfolk it was
+  run on, every real head turns at least as far as the script turned it.
 - **reach** (`creature-reach --glb-in rig.glb --glb-out out.glb [--side R]
   [--name grab] [--reach 0.30] [--at 0.50] [--secs 1.6] [--lean 10]`,
   `rust/core/src/creature/reach.rs`): one arm (`DEF-arm.00N.<side>` or the
