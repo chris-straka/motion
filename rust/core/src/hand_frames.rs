@@ -7,7 +7,9 @@
 //! - Hand (`DEF-hand.L/R`): the palm faces local `-Z` (the rope grip and
 //!   the hand sockets assume it).
 //! - Fingers (`DEF-f_*`): the palm side is local `+Z`, so a `+X` turn
-//!   curls the finger into the palm (the game's fist and grips).
+//!   curls the finger into the palm (the game's fist and grips). `+X` is
+//!   one sideways axis per finger, taken at its root, so a finger the model
+//!   holds bent keeps one curl axis down its joints.
 //! - Thumb (`DEF-thumb.*`): `+Z` toward the palm and across it toward the
 //!   little finger, where a `+X` turn folds it.
 //!
@@ -93,6 +95,10 @@ pub fn targets(rig: &Rig) -> Vec<(usize, Mat3)> {
                 .filter_map(|seg| rig.find(&format!("DEF-{name}.{seg}.{side}")))
                 .collect();
             let mut dir = None;
+            // One sideways axis per finger, from its root: a joint's own
+            // `along x palm` flips once the joints above bend it past the
+            // palm, and would turn a half-curled finger's frame backwards.
+            let mut side_axis: Option<Vec3> = None;
             for (k, &j) in chain.iter().enumerate() {
                 let next = chain
                     .get(k + 1)
@@ -107,13 +113,30 @@ pub fn targets(rig: &Rig) -> Vec<(usize, Mat3)> {
                 let Some(d) = dir else {
                     continue;
                 };
-                if let Some(f) = frame(d, toward) {
+                if side_axis.is_none() {
+                    let x = d.cross(toward);
+                    if x.length_sq() > 1e-12 {
+                        side_axis = Some(x.normalized());
+                    }
+                }
+                if let Some(f) = side_axis.and_then(|x| frame_across(d, x)) {
                     out.push((j, f));
                 }
             }
         }
     }
     out
+}
+
+/// Columns X, Y, Z with `Y` along `along` and `X` toward `x_want` across it.
+fn frame_across(along: Vec3, x_want: Vec3) -> Option<Mat3> {
+    let y = along.normalized();
+    let x = x_want - y.scale(x_want.dot(y));
+    if x.length_sq() < 1e-12 {
+        return None;
+    }
+    let x = x.normalized();
+    Some(Mat3::from_cols(x, y, x.cross(y)))
 }
 
 /// Columns X, Y, Z with `Y` along `along` and `Z` toward `z_want` across it.
