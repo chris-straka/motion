@@ -17,6 +17,7 @@ pub mod fixture;
 pub mod footpin;
 pub mod giant;
 pub mod glb;
+pub mod hand_frames;
 pub mod helpers;
 pub mod humanoid;
 pub mod json;

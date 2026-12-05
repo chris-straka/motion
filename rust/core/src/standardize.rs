@@ -34,6 +34,9 @@ pub struct Report {
     pub helpers: Vec<String>,
     /// Hand sockets added (`contact::insert_sockets`).
     pub sockets: Vec<String>,
+    /// Hand and finger bones turned into the game's frame
+    /// (`hand_frames.rs`), with how far each turned in degrees.
+    pub hands_turned: Vec<(String, f64)>,
 }
 
 impl Report {
@@ -68,6 +71,17 @@ impl Report {
             (
                 "sockets_added",
                 Json::Arr(self.sockets.iter().map(|m| Json::str(m)).collect()),
+            ),
+            (
+                "hands_turned",
+                Json::Arr(
+                    self.hands_turned
+                        .iter()
+                        .map(|(b, d)| {
+                            Json::obj(vec![("bone", Json::str(b)), ("degrees", Json::num(*d))])
+                        })
+                        .collect(),
+                ),
             ),
         ])
     }
@@ -440,6 +454,13 @@ fn humanoid_standardize(doc: &Document, rig: &Rig) -> Result<Outcome, String> {
     }
     report.animations_dropped = doc.array("animations").len();
     out.json.remove("animations");
+    // Hands and fingers into the game's frame (before the sockets, which
+    // sit in the palm by the hand's frame).
+    let canon = Rig::from_doc(&out)?;
+    report.hands_turned = crate::hand_frames::apply(&mut out, &canon)?
+        .into_iter()
+        .map(|r| (r.bone, r.degrees))
+        .collect();
     // Twist/helper bones at the upper arms and thighs (no weight yet).
     let inserted = crate::helpers::insert(&mut out)?;
     report.joints_out = new_joints.len() + inserted.bones.len();

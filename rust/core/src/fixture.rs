@@ -217,6 +217,64 @@ pub fn humanoid_mitten(naming: Naming, twisted: bool, arms_down: f64) -> Result<
     build_doc(&lay, twisted, &mitten_name)
 }
 
+/// Procedural humanoid in `Def` naming with five three-bone fingers per hand
+/// (arms out, palms down, index forward), for hand-frame tests; `twisted`
+/// gives every joint an arbitrary rest rotation.
+pub fn humanoid_hands(twisted: bool) -> Result<Document, String> {
+    let mut lay: Vec<(&'static str, Option<&'static str>, [f64; 3])> = vec![
+        ("root", None, [0.0, 0.0, 0.0]),
+        ("hips", Some("root"), [0.0, 0.95, 0.0]),
+        ("spine1", Some("hips"), [0.0, 1.05, 0.0]),
+        ("spine2", Some("spine1"), [0.0, 1.2, 0.0]),
+        ("chest", Some("spine2"), [0.0, 1.35, 0.0]),
+        ("neck", Some("chest"), [0.0, 1.5, 0.0]),
+        ("head", Some("neck"), [0.0, 1.6, 0.0]),
+    ];
+    let leak = |a: String| -> &'static str { Box::leak(a.into_boxed_str()) };
+    for (s, x) in [("L", 1.0), ("R", -1.0)] {
+        let k = |b: &str| leak(format!("{}.{}", b, s));
+        lay.push((k("shoulder"), Some("chest"), [0.04 * x, 1.45, 0.0]));
+        lay.push((k("upper_arm"), Some(k("shoulder")), [0.17 * x, 1.45, 0.0]));
+        lay.push((k("forearm"), Some(k("upper_arm")), [0.43 * x, 1.45, 0.0]));
+        lay.push((k("hand"), Some(k("forearm")), [0.68 * x, 1.45, 0.0]));
+        for (f, z) in [
+            ("f_index", 0.03),
+            ("f_middle", 0.01),
+            ("f_ring", -0.01),
+            ("f_pinky", -0.03),
+        ] {
+            let mut parent = k("hand");
+            for (seg, dx) in [("01", 0.08), ("02", 0.115), ("03", 0.14)] {
+                let role = leak(format!("{f}.{seg}.{s}"));
+                lay.push((role, Some(parent), [(0.68 + dx) * x, 1.45, z]));
+                parent = role;
+            }
+        }
+        let mut parent = k("hand");
+        for (seg, dx, dz) in [("01", 0.03, 0.035), ("02", 0.06, 0.06), ("03", 0.085, 0.08)] {
+            let role = leak(format!("thumb.{seg}.{s}"));
+            lay.push((role, Some(parent), [(0.68 + dx) * x, 1.44, dz]));
+            parent = role;
+        }
+        lay.push((k("thigh"), Some("hips"), [0.09 * x, 0.92, 0.0]));
+        lay.push((k("shin"), Some(k("thigh")), [0.09 * x, 0.5, 0.0]));
+        lay.push((k("foot"), Some(k("shin")), [0.09 * x, 0.08, 0.0]));
+        lay.push((k("toe"), Some(k("foot")), [0.09 * x, 0.02, 0.12]));
+    }
+    let name = |role: &str| -> String {
+        let (base, side) = role
+            .split_once('.')
+            .map(|(b, s)| (b, Some(s)))
+            .unwrap_or((role, None));
+        if base.starts_with("f_") || base == "thumb" {
+            return format!("DEF-{role}");
+        }
+        let _ = side;
+        bone_name(role, Naming::Def)
+    };
+    build_doc(&lay, twisted, &name)
+}
+
 pub fn humanoid(naming: Naming, twisted: bool, walk: bool) -> Result<Document, String> {
     humanoid_posed(naming, twisted, walk, 0.0)
 }

@@ -924,3 +924,58 @@ fn standardize_preserves_existing_arm_and_forearm_twist_helpers_and_drives_them(
         "expected ~30 deg forearm twist share, got {ft_deg}"
     );
 }
+
+/// Hands and fingers come out of `standardize` in the game's frame whatever
+/// the rig's rest rotations: a `+X` turn of a finger joint moves the next
+/// joint into the palm (the thumb across it), the hand's palm faces `-Z`,
+/// the skinned mesh stays put, and a second pass turns nothing.
+#[test]
+fn standardize_turns_hands_and_fingers_into_the_games_frame() {
+    use motion_core::fixture::humanoid_hands;
+    for twisted in [false, true] {
+        let src = humanoid_hands(twisted).unwrap();
+        let before = skinned_positions(&src);
+        let (out, report) = done(standardize(&src, "humanoid").unwrap());
+        let out = Document::parse(&out.to_bytes().unwrap()).unwrap();
+        let after = skinned_positions(&out);
+        for (a, b) in before.iter().zip(&after) {
+            assert!(a.approx_eq(*b, 1e-5), "twisted={twisted}: {a:?} -> {b:?}");
+        }
+        assert!(
+            !report.hands_turned.is_empty(),
+            "twisted={twisted}: nothing turned"
+        );
+        let rig = Rig::from_doc(&out).unwrap();
+        // Palms down, index toward +Z: the palm is -Y, the little finger -Z.
+        let palm = Vec3::new(0.0, -1.0, 0.0);
+        let to_pinky = Vec3::new(0.0, 0.0, -1.0);
+        for side in ["L", "R"] {
+            let hand = rig.find(&format!("DEF-hand.{side}")).unwrap();
+            let z = rig.rest_world[hand]
+                .apply_linear(Vec3::new(0.0, 0.0, 1.0))
+                .normalized();
+            assert!(z.dot(palm) < -0.99, "{side} hand -Z isn't the palm: {z:?}");
+            for f in ["thumb", "f_index", "f_middle", "f_ring", "f_pinky"] {
+                for seg in ["01", "02"] {
+                    let j = rig.find(&format!("DEF-{f}.{seg}.{side}")).unwrap();
+                    let next = rig.children[j][0];
+                    let w = rig.rest_world[j];
+                    let x = w.apply_linear(Vec3::new(1.0, 0.0, 0.0)).normalized();
+                    let v = rig.head(next) - rig.head(j);
+                    let moved = x.cross(v);
+                    let toward = if f == "thumb" { palm + to_pinky } else { palm };
+                    assert!(
+                        moved.dot(toward) > 0.0,
+                        "{side} {f}.{seg}: +X turns it out of the palm"
+                    );
+                }
+            }
+        }
+        let (_, again) = done(standardize(&out, "humanoid").unwrap());
+        assert!(
+            again.hands_turned.is_empty(),
+            "second pass turned {:?}",
+            again.hands_turned
+        );
+    }
+}
