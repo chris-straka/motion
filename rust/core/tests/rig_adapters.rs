@@ -762,6 +762,89 @@ fn retarget_aligns_the_hands_roll_by_the_knuckle_line() {
     assert!(worst < 0.5, "knuckle lines differ by {} deg", worst);
 }
 
+/// When a target's rest hand is rolled 90 deg around the forearm axis relative
+/// to the source (e.g. palm-forward P2.0 vs palm-inward source), retargeting
+/// shares the roll with `DEF-forearm` (instead of wringing `DEF-hand` alone)
+/// and propagates the hand's roll down to finger and thumb bones so knuckles do
+/// not twist 90 deg relative to the palm.
+#[test]
+fn retarget_shares_hand_roll_with_forearm_and_keeps_fingers_untwisted() {
+    use motion_core::animate::write_animation;
+    use motion_core::fixture::humanoid_hands;
+    use motion_core::glb::set_node_trs;
+    use motion_core::math::Quat;
+    use motion_core::rig::Trs;
+
+    let mut src = humanoid_hands(false).unwrap();
+    let src_rig = Rig::from_doc(&src).unwrap();
+    let src_nodes: Vec<usize> = (0..src_rig.names.len())
+        .filter(|&i| src_rig.names[i].starts_with("DEF-"))
+        .collect();
+    let src_tracks: Vec<Vec<Trs>> = src_nodes
+        .iter()
+        .map(|&i| vec![src_rig.rest[i], src_rig.rest[i]])
+        .collect();
+    write_animation(&mut src, "idle", &[0.0, 0.5], &src_nodes, &src_tracks, None).unwrap();
+    let src = Document::parse(&src.to_bytes().unwrap()).unwrap();
+
+    let mut target = humanoid_hands(false).unwrap();
+    let tgt_rig0 = Rig::from_doc(&target).unwrap();
+    for side in ["L", "R"] {
+        let hand = tgt_rig0.find(&format!("DEF-hand.{side}")).unwrap();
+        let mid = tgt_rig0.find(&format!("DEF-f_middle.01.{side}")).unwrap();
+        let axis = (tgt_rig0.head(mid) - tgt_rig0.head(hand)).normalized();
+        let roll = Quat::from_axis_angle(axis, 90f64.to_radians());
+        let (t, r, s) = motion_core::glb::node_trs(&target.array("nodes")[hand]);
+        let node = &mut target.array_mut("nodes")[hand];
+        set_node_trs(node, t, roll.mul(r).normalized(), s);
+    }
+    let target = Document::parse(&target.to_bytes().unwrap()).unwrap();
+
+    let (animated, _) = retarget_clips(&target, &[("idle".into(), src.clone())], 24.0).unwrap();
+    let s = Mapped::new(&src).unwrap();
+    let t = Mapped::new(&animated).unwrap();
+    let sa = &Animation::load_all(&src).unwrap()[0];
+    let ta = &Animation::load_all(&animated).unwrap()[0];
+    let sw = s.rig.world(&sa.sample(&s.rig, 0.0));
+    let locals = ta.sample(&t.rig, 0.0);
+    let tw = t.rig.world(&locals);
+
+    let line = |m: &Mapped, w: &[Affine], side: &str| {
+        let i = m.map.node_of(&format!("DEF-f_index.01.{side}")).unwrap();
+        let p = m.map.node_of(&format!("DEF-f_pinky.01.{side}")).unwrap();
+        (w[i].t - w[p].t).normalized()
+    };
+    for side in ["L", "R"] {
+        let cos = line(&s, &sw, side)
+            .dot(line(&t, &tw, side))
+            .clamp(-1.0, 1.0);
+        let diff = cos.acos().to_degrees();
+        assert!(diff < 0.5, "{side}: knuckle lines differ by {diff} deg");
+
+        let hand = t.map.node_of(&format!("DEF-hand.{side}")).unwrap();
+        let hand_local = locals[hand].unwrap_or(t.rig.rest[hand]).r;
+        let wrist_delta_deg = hand_local.angle_to(t.rig.rest[hand].r).to_degrees();
+        assert!(
+            wrist_delta_deg <= 45.0,
+            "{side}: wrist twisted {wrist_delta_deg} deg instead of sharing roll with forearm"
+        );
+
+        for bone in [
+            format!("DEF-f_index.01.{side}"),
+            format!("DEF-f_middle.01.{side}"),
+            format!("DEF-thumb.01.{side}"),
+        ] {
+            let b = t.map.node_of(&bone).unwrap();
+            let bl = locals[b].unwrap_or(t.rig.rest[b]).r;
+            let f_deg = bl.angle_to(t.rig.rest[b].r).to_degrees();
+            assert!(
+                f_deg < 1.0,
+                "{bone}: twisted {f_deg} deg relative to palm on rest-pose clip"
+            );
+        }
+    }
+}
+
 #[test]
 fn standardize_preserves_single_finger_chain_and_places_palm_sockets() {
     use motion_core::fixture::humanoid_mitten;

@@ -149,6 +149,11 @@ pub fn yaw_between(from: Vec3, to: Vec3) -> Quat {
     shortest_arc(a, b)
 }
 
+/// Share of the rest-pose palm roll (`hand_roll`) carried by `DEF-forearm.{L,R}`
+/// so the wrist seam does not absorb the full twist alone (keeping both forearm
+/// and wrist well below LBS candy-wrap limits).
+const FOREARM_ROLL_SHARE: f64 = 0.6;
+
 /// Rotation taking the target's rest direction of `name` onto the
 /// source's (after yaw), measured toward the first child both rigs have.
 /// Identity when no common child exists.
@@ -156,6 +161,23 @@ fn rest_alignment(src: &Mapped, tgt: &Mapped, name: &str, yaw: Quat) -> Quat {
     let (Some(ts), Some(ss)) = (tgt.map.node_of(name), src.map.node_of(name)) else {
         return Quat::IDENTITY;
     };
+    if let Some(rest) = name.strip_prefix("DEF-") {
+        if let Some((stripped, side)) = rest
+            .strip_suffix(".L")
+            .map(|b| (b, "L"))
+            .or_else(|| rest.strip_suffix(".R").map(|b| (b, "R")))
+        {
+            if stripped.starts_with("f_")
+                || stripped.starts_with("thumb.")
+                || stripped.starts_with("palm.")
+            {
+                let hand = format!("DEF-hand.{side}");
+                if tgt.map.node_of(&hand).is_some() && src.map.node_of(&hand).is_some() {
+                    return rest_alignment(src, tgt, &hand, yaw);
+                }
+            }
+        }
+    }
     for child in humanoid::main_children(name) {
         let (Some(tc), Some(sc)) = (tgt.map.node_of(&child), src.map.node_of(&child)) else {
             continue;
@@ -165,11 +187,19 @@ fn rest_alignment(src: &Mapped, tgt: &Mapped, name: &str, yaw: Quat) -> Quat {
         if dt.length() < 1e-9 || ds.length() < 1e-9 {
             return Quat::IDENTITY;
         }
-        let base = shortest_arc(dt.normalized(), ds.normalized());
-        return match name.strip_prefix("DEF-hand.") {
-            Some(side) => hand_roll(src, tgt, side, yaw, base, ds.normalized()).mul(base),
-            None => base,
-        };
+        let ds_dir = ds.normalized();
+        let base = shortest_arc(dt.normalized(), ds_dir);
+        if let Some(side) = name.strip_prefix("DEF-hand.") {
+            return hand_roll(src, tgt, side, yaw, base, ds_dir).mul(base);
+        }
+        if let Some(side) = name.strip_prefix("DEF-forearm.") {
+            if let Some((hand_ds, roll)) = hand_dir_and_roll(src, tgt, side, yaw) {
+                if ds_dir.dot(hand_ds) > 0.5 {
+                    return Quat::from_axis_angle(ds_dir, FOREARM_ROLL_SHARE * roll).mul(base);
+                }
+            }
+        }
+        return base;
     }
     // A hand whose fingers the two rigs do not share by name (a mitten
     // hand, one finger bone, sockets only): toward the middle of each
@@ -217,6 +247,28 @@ fn rest_alignment(src: &Mapped, tgt: &Mapped, name: &str, yaw: Quat) -> Quat {
     Quat::IDENTITY
 }
 
+/// Aligned world hand direction (from wrist toward first shared child) and the
+/// signed palm roll angle (radians) around that direction.
+fn hand_dir_and_roll(src: &Mapped, tgt: &Mapped, side: &str, yaw: Quat) -> Option<(Vec3, f64)> {
+    let hand = format!("DEF-hand.{side}");
+    let (ts, ss) = (tgt.map.node_of(&hand)?, src.map.node_of(&hand)?);
+    for child in humanoid::main_children(&hand) {
+        let (Some(tc), Some(sc)) = (tgt.map.node_of(&child), src.map.node_of(&child)) else {
+            continue;
+        };
+        let dt = tgt.rig.head(tc) - tgt.rig.head(ts);
+        let ds = yaw.rotate_vec(src.rig.head(sc) - src.rig.head(ss));
+        if dt.length() < 1e-9 || ds.length() < 1e-9 {
+            return None;
+        }
+        let ds_dir = ds.normalized();
+        let base = shortest_arc(dt.normalized(), ds_dir);
+        let roll = hand_roll_angle(src, tgt, side, yaw, base, ds_dir);
+        return Some((ds_dir, roll));
+    }
+    None
+}
+
 /// The turn about the (aligned) hand direction `axis` that lays the
 /// target's knuckle line (index to little finger roots, or a single-finger
 /// hand's anatomical knuckle line) on the source's, after `base` has aligned
@@ -225,6 +277,17 @@ fn rest_alignment(src: &Mapped, tgt: &Mapped, name: &str, yaw: Quat) -> Quat {
 /// every frame, so a sword held in the palm pointed 24 degrees off the
 /// original Mixamo clip's on the hero.
 fn hand_roll(src: &Mapped, tgt: &Mapped, side: &str, yaw: Quat, base: Quat, axis: Vec3) -> Quat {
+    Quat::from_axis_angle(axis, hand_roll_angle(src, tgt, side, yaw, base, axis))
+}
+
+fn hand_roll_angle(
+    src: &Mapped,
+    tgt: &Mapped,
+    side: &str,
+    yaw: Quat,
+    base: Quat,
+    axis: Vec3,
+) -> f64 {
     let has = |m: &Mapped, f: &str| m.map.node_of(&format!("DEF-{f}.01.{side}")).is_some();
     if let Some(little) = ["f_pinky", "f_ring"]
         .into_iter()
@@ -236,12 +299,11 @@ fn hand_roll(src: &Mapped, tgt: &Mapped, side: &str, yaw: Quat, base: Quat, axis
             Some(m.rig.head(index) - m.rig.head(little))
         };
         let (Some(lt), Some(ls)) = (pick(tgt), pick(src)) else {
-            return Quat::IDENTITY;
+            return 0.0;
         };
         let lt = base.rotate_vec(lt);
         let ls = yaw.rotate_vec(ls);
-        let angle = crate::keypose::fit::signed_angle(lt, ls, axis);
-        return Quat::from_axis_angle(axis, angle);
+        return crate::keypose::fit::signed_angle(lt, ls, axis);
     }
     let single_or_five = |m: &Mapped| -> Option<Vec3> {
         if let Some(index) = m.map.node_of(&format!("DEF-f_index.01.{side}")) {
@@ -266,12 +328,11 @@ fn hand_roll(src: &Mapped, tgt: &Mapped, side: &str, yaw: Quat, base: Quat, axis
         Some(kn)
     };
     let (Some(lt), Some(ls)) = (single_or_five(tgt), single_or_five(src)) else {
-        return Quat::IDENTITY;
+        return 0.0;
     };
     let lt = base.rotate_vec(lt);
     let ls = yaw.rotate_vec(ls);
-    let angle = crate::keypose::fit::signed_angle(lt, ls, axis);
-    Quat::from_axis_angle(axis, angle)
+    crate::keypose::fit::signed_angle(lt, ls, axis)
 }
 
 /// Local transforms of every target node for one source frame.
