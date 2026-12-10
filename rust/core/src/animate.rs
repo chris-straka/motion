@@ -347,6 +347,10 @@ pub struct Transfer<'a> {
     /// direction onto the (yawed) source's, so a clip made on an A-pose
     /// rig plays as an A-pose-relative motion on a T-pose rig too.
     pub align: Vec<Quat>,
+    /// When `main_children` skips unmapped intermediate source bones
+    /// (e.g. SOMA `Neck2` onto a single-neck target lacking `DEF-spine.005`),
+    /// the mapped child node on `src` whose bent position drives aim.
+    pub span_child: Vec<Option<usize>>,
 }
 
 impl<'a> Transfer<'a> {
@@ -374,6 +378,30 @@ impl<'a> Transfer<'a> {
                 rest_alignment(src, tgt, tgt.map.canonical_of(*tnode).unwrap_or(""), yaw)
             })
             .collect();
+        let span_child = shared
+            .iter()
+            .map(|&(tnode, snode)| {
+                let name = tgt.map.canonical_of(tnode)?;
+                humanoid::main_children(name).into_iter().find_map(|child| {
+                    let _tc = tgt.map.node_of(&child)?;
+                    let sc = src.map.node_of(&child)?;
+                    if src.rig.parent[sc] == Some(snode) {
+                        return None;
+                    }
+                    let mut cur = src.rig.parent[sc];
+                    while let Some(node) = cur {
+                        if node == snode {
+                            return Some(sc);
+                        }
+                        if shared.iter().any(|&(_, s)| s == node) {
+                            return None;
+                        }
+                        cur = src.rig.parent[node];
+                    }
+                    None
+                })
+            })
+            .collect();
         Transfer {
             src,
             tgt,
@@ -381,6 +409,7 @@ impl<'a> Transfer<'a> {
             scale,
             shared,
             align,
+            span_child,
         }
     }
 
@@ -403,7 +432,16 @@ impl<'a> Transfer<'a> {
                 let s = self.shared[k].1;
                 let rs = srig.rest_world[s].rotation();
                 let ps = sworld[s].rotation();
-                let d = ps.mul(rs.conj());
+                let mut d = ps.mul(rs.conj());
+                if let Some(sc) = self.span_child[k] {
+                    let r_vec = srig.head(sc) - srig.head(s);
+                    let p_vec = sworld[sc].t - sworld[s].t;
+                    if r_vec.length() > 1e-6 && p_vec.length() > 1e-6 {
+                        let d_dir = d.rotate_vec(r_vec.normalized());
+                        let p_dir = p_vec.normalized();
+                        d = shortest_arc(d_dir, p_dir).mul(d);
+                    }
+                }
                 let d = self.yaw.mul(d).mul(self.yaw.conj()).mul(self.align[k]);
                 let want = d.mul(trig.rest_world[i].rotation());
                 let pr = parent_world.rotation();
@@ -807,4 +845,73 @@ pub fn write_animation(
         ("samplers", Json::Arr(samplers)),
     ]));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_chain(specs: &[(&str, [f64; 3])]) -> Mapped {
+        let mut nodes = Vec::with_capacity(specs.len());
+        for (i, &(name, t)) in specs.iter().enumerate() {
+            let mut fields = vec![
+                ("name", Json::str(name)),
+                (
+                    "translation",
+                    Json::Arr(vec![Json::num(t[0]), Json::num(t[1]), Json::num(t[2])]),
+                ),
+            ];
+            if i + 1 < specs.len() {
+                fields.push(("children", Json::Arr(vec![Json::num((i + 1) as f64)])));
+            }
+            nodes.push(Json::obj(fields));
+        }
+        let skin_joints: Vec<Json> = (0..specs.len()).map(|i| Json::num(i as f64)).collect();
+        let doc = Document {
+            json: Json::obj(vec![
+                ("asset", Json::obj(vec![("version", Json::str("2.0"))])),
+                ("nodes", Json::Arr(nodes)),
+                (
+                    "skins",
+                    Json::Arr(vec![Json::obj(vec![("joints", Json::Arr(skin_joints))])]),
+                ),
+            ]),
+            bin: Vec::new(),
+        };
+        Mapped::new(&doc).unwrap()
+    }
+
+    #[test]
+    fn soma_neck2_bend_folds_onto_single_neck_parent() {
+        let src = make_chain(&[
+            ("Hips", [0.0, 0.9, 0.0]),
+            ("Chest", [0.0, 0.3, 0.0]),
+            ("Neck1", [0.0, 0.15, 0.0]),
+            ("Neck2", [0.0, 0.08, 0.0]),
+            ("Head", [0.0, 0.08, 0.0]),
+        ]);
+        let tgt = make_chain(&[
+            ("DEF-spine", [0.0, 0.9, 0.0]),
+            ("DEF-spine.003", [0.0, 0.3, 0.0]),
+            ("DEF-spine.004", [0.0, 0.15, 0.0]),
+            ("DEF-spine.006", [0.0, 0.16, 0.0]),
+        ]);
+        let mut src_locals = vec![None; src.rig.names.len()];
+        src_locals[3] = Some(Trs {
+            t: src.rig.rest[3].t,
+            r: Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), 25.0f64.to_radians()),
+            s: Vec3::new(1.0, 1.0, 1.0),
+        });
+        let transfer = Transfer::new(&src, &tgt);
+        let (tgt_locals, max_err) = transfer.frame(&src_locals);
+        assert!(max_err < 1e-6, "max_err too high: {max_err}");
+        let sw = src.rig.world(&src_locals);
+        let tw = tgt.rig.world(&tgt_locals);
+        let s_dir = (sw[4].t - sw[2].t).normalized();
+        let t_dir = (tw[3].t - tw[2].t).normalized();
+        let neck_deg = s_dir.dot(t_dir).clamp(-1.0, 1.0).acos().to_degrees();
+        assert!(neck_deg < 0.01, "neck dir diff {neck_deg} deg");
+        let head_deg = tw[3].rotation().angle_to(sw[4].rotation()).to_degrees();
+        assert!(head_deg < 0.01, "head rot diff {head_deg} deg");
+    }
 }
