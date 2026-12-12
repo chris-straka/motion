@@ -123,8 +123,14 @@ impl Rig {
         self.names.iter().position(|n| n == name)
     }
 
-    /// Every joint of every skin, deduplicated, in first-seen order.
+    /// Every joint of every skin, deduplicated, in first-seen order. A file
+    /// with no skin at all (a clip library: `clip-lib` keeps the skeleton and
+    /// the clips and drops the skins) has every node, parent first, so its
+    /// bones are still found by name.
     pub fn joints(&self) -> Vec<usize> {
+        if self.skins.is_empty() {
+            return self.order.clone();
+        }
         let mut out = Vec::new();
         for skin in &self.skins {
             for &j in skin {

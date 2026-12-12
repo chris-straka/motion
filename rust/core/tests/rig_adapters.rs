@@ -1062,3 +1062,36 @@ fn standardize_turns_hands_and_fingers_into_the_games_frame() {
         );
     }
 }
+
+/// A clip library (`clip-lib`: the skeleton and the clips, no skin) is a
+/// clip source like the rig it was cut from: the game's shared library
+/// plays on a character with the same keys the animated rig gives.
+#[test]
+fn a_clip_library_without_a_skin_is_a_clip_source() {
+    use motion_core::cliplib::clip_library;
+    let src = humanoid(Naming::Def, false, true).unwrap();
+    let (lib, _) = clip_library(&src).unwrap();
+    assert!(lib.array("skins").is_empty(), "the library keeps no skin");
+    let body = humanoid(Naming::Plain, true, false).unwrap();
+    let (target, _) = done(standardize(&body, "humanoid").unwrap());
+    let (from_rig, _) = retarget_clips(&target, &[("walk".into(), src)], 30.0).unwrap();
+    let (from_lib, reports) = retarget_clips(&target, &[("walk".into(), lib)], 30.0).unwrap();
+    assert!(reports[0].bones_driven >= REQUIRED.len());
+    let t = Mapped::new(&from_rig).unwrap();
+    let a = &Animation::load_all(&from_rig).unwrap()[0];
+    let b = &Animation::load_all(&from_lib).unwrap()[0];
+    for f in [0, 7, 15, 22, 30] {
+        let time = f as f64 / 30.0;
+        let wa = t.rig.world(&a.sample(&t.rig, time));
+        let wb = t.rig.world(&b.sample(&t.rig, time));
+        for (i, (x, y)) in wa.iter().zip(&wb).enumerate() {
+            assert!(
+                (x.t - y.t).length() < 1e-9,
+                "frame {f}, node {}: {:?} vs {:?}",
+                t.rig.names[i],
+                x.t,
+                y.t
+            );
+        }
+    }
+}
