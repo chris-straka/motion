@@ -484,9 +484,8 @@ fn plants_of(
 /// The ankle moves that lock one leg's sliding plants along `seq` (frame,
 /// time; positions taken on `belt`), per step of `seq`, eased in and out
 /// over `LOCK_RAMP` steps (round the end of `seq` when it is a `cycle`),
-/// and how many plants were locked. Each contact point stays where it was
-/// when it became the point that is down (where the lock had put it, so
-/// the move carries on across a heel-to-ball roll).
+/// and how many plants were locked. The point that is down stays where it
+/// is; the move carries on across a heel-to-ball roll.
 fn lock_offsets(
     leg: &Leg,
     world: &[Vec<crate::glb::Affine>],
@@ -522,21 +521,24 @@ fn lock_offsets(
         if slide <= SKATE_DISTANCE * k {
             continue;
         }
+        // The point that is down stays where it is. When another point
+        // becomes the lowest (a heel-to-ball roll, or a flat foot's tie
+        // flipping), the old one still holds across that frame, as `motion
+        // check` follows it, and the new one takes over from where that
+        // leaves it. (Holding the new point from the frame before let the
+        // old one move as the foot tilted: 1.6-1.9 cm of slide per switch
+        // on the cast's video-made clips.)
         let mut plant_off = vec![Vec3::ZERO; b - a];
-        let mut anchor = Vec3::ZERO;
-        let mut cur = usize::MAX;
-        for g in a..b {
+        let mut cur = low[a].0;
+        let mut anchor = flat(fpos(a, cur));
+        for g in a + 1..b {
+            let off = anchor - flat(fpos(g, cur));
+            plant_off[g - a] = off;
             let node = low[g].0;
             if node != cur {
-                // Where the lock had this point on the frame before.
-                anchor = if g > a {
-                    flat(fpos(g - 1, node)) + plant_off[g - a - 1]
-                } else {
-                    flat(fpos(g, node))
-                };
+                anchor = flat(fpos(g, node)) + off;
                 cur = node;
             }
-            plant_off[g - a] = anchor - flat(fpos(g, node));
         }
         // A plant that would have to move the foot far is a fall or a
         // deliberate drag, not a skate.

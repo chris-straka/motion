@@ -299,3 +299,50 @@ fn a_clean_in_place_walk_is_left_alone() {
         );
     }
 }
+
+/// A planted foot that tilts while it slides: the ankle is the lowest
+/// point at first, then the heel lifts and the ball is. Locked, neither
+/// point moves on any frame it is the one that is down, the frame where
+/// the ball takes over included (1.6-1.9 cm leaked there before).
+#[test]
+fn a_plant_that_rolls_from_heel_to_ball_is_locked_through_the_roll() {
+    let s = subject();
+    let rig = &s.rig;
+    let n = 20;
+    let mut frames = still(rig, n);
+    let (th, sh, ft) = (
+        rig.find("DEF-thigh.L").unwrap(),
+        rig.find("DEF-shin.L").unwrap(),
+        rig.find("DEF-foot.L").unwrap(),
+    );
+    let ankle = rig.head(ft);
+    let side = Vec3::new(1.0, 0.0, 0.0);
+    for (f, fr) in frames.iter_mut().enumerate() {
+        // The foot slides 8 cm forward over the clip; from frame 8 the
+        // heel comes up 3 cm and the foot pitches down about its ball.
+        let u = f as f64 / (n - 1) as f64;
+        let lift = if f >= 8 { 0.03 * s.k } else { 0.0 };
+        solve_arm(
+            rig,
+            fr,
+            th,
+            sh,
+            ft,
+            ankle + Vec3::new(0.0, lift, 0.08 * s.k * u),
+        );
+        if f >= 8 {
+            let w = rig.world(fr);
+            let pitch = motion_core::math::Quat::from_axis_angle(side, 0.35);
+            let mut l = fr[ft].unwrap_or(rig.rest[ft]);
+            l.r = w[sh].rotation().conj().mul(pitch.mul(w[ft].rotation()));
+            fr[ft] = Some(l);
+        }
+    }
+    let before = score(&s, "idle", &times(n), &frames, false);
+    assert_eq!(before.feet.skating_plants, 1, "{:?}", before.feet);
+    let rep = clean(&s, &mut frames);
+    assert_eq!(rep.plants_locked, 1, "{rep:?}");
+    let c = score(&s, "idle", &times(n), &frames, false);
+    assert_eq!(c.feet.skating_plants, 0, "{:?}", c.feet);
+    assert!(c.feet.worst_plant_m < 1e-6, "{:?}", c.feet);
+}
