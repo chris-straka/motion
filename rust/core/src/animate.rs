@@ -538,11 +538,53 @@ pub fn retarget_with(
     contact: Option<&crate::contact::Options>,
     pin: bool,
 ) -> Result<(Document, Vec<ClipReport>), String> {
+    retarget_keeping(
+        target,
+        sources,
+        fps,
+        pick,
+        contact,
+        pin,
+        &mut Keep::default(),
+    )
+}
+
+/// What of the target's own a retarget leaves as it was.
+#[derive(Clone, Debug, Default)]
+pub struct Keep {
+    /// The target's own clips stay, key for key; a source clip of the same
+    /// name is not retargeted (its name lands in `skipped`).
+    pub clips: bool,
+    /// The target's `Socket_Hand_*` keep their own rotation instead of
+    /// turning to the source's grip (`sync_sockets`).
+    pub sockets: bool,
+    /// Out: source clips left out because the target has one of that name.
+    pub skipped: Vec<String>,
+}
+
+/// [`retarget_with`], leaving what `keep` names as it was.
+pub fn retarget_keeping(
+    target: &Document,
+    sources: &[(String, Document)],
+    fps: f64,
+    pick: Option<&Pick>,
+    contact: Option<&crate::contact::Options>,
+    pin: bool,
+    keep: &mut Keep,
+) -> Result<(Document, Vec<ClipReport>), String> {
     let tgt = Mapped::new(target)?;
     let mut out = target.clone();
-    out.json.remove("animations");
+    let own: Vec<String> = if keep.clips {
+        Animation::load_all(target)?
+            .into_iter()
+            .map(|a| a.name)
+            .collect()
+    } else {
+        out.json.remove("animations");
+        Vec::new()
+    };
     let mut reports = Vec::new();
-    let mut used_names: Vec<String> = Vec::new();
+    let mut used_names: Vec<String> = own.clone();
     let mapped: Vec<Mapped> = sources
         .iter()
         .map(|(label, doc)| Mapped::new(doc).map_err(|e| format!("{}: {}", label, e)))
@@ -581,6 +623,15 @@ pub fn retarget_with(
             }
         }
     }
+    if keep.clips {
+        jobs.retain(|(_, _, name)| {
+            let clash = own.contains(name);
+            if clash {
+                keep.skipped.push(name.clone());
+            }
+            !clash
+        });
+    }
     let mut transfers: Vec<Option<Transfer>> = (0..sources.len()).map(|_| None).collect();
     for &(si, _, _) in &jobs {
         if transfers[si].is_none() {
@@ -598,7 +649,7 @@ pub fn retarget_with(
     // Weapon sockets follow the clips' grip: the first source with a
     // `Socket_Hand_*` sets the target's socket rotation (`sync_sockets`).
     let mut sockets_synced = Vec::new();
-    for &(si, _, _) in &jobs {
+    for &(si, _, _) in jobs.iter().filter(|_| !keep.sockets) {
         let Some(transfer) = transfers[si].as_ref() else {
             continue;
         };

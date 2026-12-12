@@ -1095,3 +1095,116 @@ fn a_clip_library_without_a_skin_is_a_clip_source() {
         }
     }
 }
+
+/// Known answer for `animate --keep-clips --keep-sockets` (baking a clip
+/// library onto a character that has clips of its own): the target's own
+/// clip comes out key for key, the library's clips are added beside it, a
+/// library clip named like one of the target's is left out, and the hand
+/// sockets keep their rotation, which a plain retarget turns.
+#[test]
+fn retarget_keeping_leaves_the_targets_own_clips_and_sockets() {
+    use motion_core::animate::{retarget_keeping, retarget_with, Keep};
+    // The library: a standardized rig (so it has hand sockets, with its own
+    // joint rolls) carrying the fixture's walk.
+    let walk = humanoid(Naming::Mixamo, true, true).unwrap();
+    let (lib_body, _) =
+        done(standardize(&humanoid(Naming::Mixamo, true, false).unwrap(), "humanoid").unwrap());
+    let walk_src = [("walk.glb".to_string(), walk)];
+    let (src, _) = retarget_with(&lib_body, &walk_src, 30.0, None, None, false).unwrap();
+    let src = Document::parse(&src.to_bytes().unwrap()).unwrap();
+    let (body, _) =
+        done(standardize(&humanoid(Naming::Plain, false, false).unwrap(), "humanoid").unwrap());
+    let sources = [("lib.glb".to_string(), src.clone())];
+    // A target with one clip of its own, "own".
+    let own_pick = vec![("walk".to_string(), "own".to_string())];
+    // (Its sockets left as standardize placed them.)
+    let mut as_built = Keep {
+        sockets: true,
+        ..Default::default()
+    };
+    let (target, _) = retarget_keeping(
+        &body,
+        &sources,
+        30.0,
+        Some(&own_pick),
+        None,
+        false,
+        &mut as_built,
+    )
+    .unwrap();
+    let target = Document::parse(&target.to_bytes().unwrap()).unwrap();
+    let own_before = Animation::load_all(&target).unwrap();
+    assert_eq!(own_before.len(), 1);
+
+    let mut keep = Keep {
+        clips: true,
+        sockets: true,
+        ..Default::default()
+    };
+    let (out, reports) =
+        retarget_keeping(&target, &sources, 30.0, None, None, false, &mut keep).unwrap();
+    let out = Document::parse(&out.to_bytes().unwrap()).unwrap();
+    let after = Animation::load_all(&out).unwrap();
+    let names: Vec<&str> = after.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["own", "walk"]);
+    assert_eq!(reports.len(), 1);
+    assert!(keep.skipped.is_empty());
+    let rig_t = Rig::from_doc(&target).unwrap();
+    let rig_o = Rig::from_doc(&out).unwrap();
+    let (a, b) = (&own_before[0], &after[0]);
+    assert_eq!(a.duration, b.duration);
+    for f in 0..=30 {
+        let time = f as f64 / 30.0;
+        let (pa, pb) = (a.sample(&rig_t, time), b.sample(&rig_o, time));
+        for (x, y) in pa.iter().zip(&pb) {
+            assert_eq!(x.is_some(), y.is_some());
+            if let (Some(x), Some(y)) = (x, y) {
+                let (dt, dr) = ((x.t - y.t).length(), x.r.angle_to(y.r));
+                assert!(
+                    dt < 1e-12 && dr < 1e-6,
+                    "own clip changed at {time}: {dt} m, {dr} rad"
+                );
+            }
+        }
+    }
+    let mut turned_plain = false;
+    let (plain, _) = retarget_with(&target, &sources, 30.0, None, None, false).unwrap();
+    let rig_p = Rig::from_doc(&plain).unwrap();
+    for side in ["L", "R"] {
+        let name = format!("Socket_Hand_{side}");
+        let (t, o, p) = (
+            rig_t.find(&name).unwrap(),
+            rig_o.find(&name).unwrap(),
+            rig_p.find(&name).unwrap(),
+        );
+        assert!(
+            rig_t.rest[t].r.angle_to(rig_o.rest[o].r) < 1e-9,
+            "{name} turned"
+        );
+        turned_plain |= rig_t.rest[t].r.angle_to(rig_p.rest[p].r) > 1e-3;
+    }
+    assert!(
+        turned_plain,
+        "a plain retarget should turn the sockets here"
+    );
+
+    // A library clip named like the target's own is left out.
+    let clash = vec![("walk".to_string(), "own".to_string())];
+    let mut keep = Keep {
+        clips: true,
+        ..Default::default()
+    };
+    let (out, reports) = retarget_keeping(
+        &target,
+        &sources,
+        30.0,
+        Some(&clash),
+        None,
+        false,
+        &mut keep,
+    )
+    .unwrap();
+    assert!(reports.is_empty());
+    assert_eq!(keep.skipped, ["own"]);
+    assert_eq!(Animation::load_all(&out).unwrap().len(), 1);
+}

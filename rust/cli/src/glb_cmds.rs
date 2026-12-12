@@ -8,7 +8,9 @@
 // Exit 0 = ok, 1 = ran but the stage failed (result written, ok false),
 // 2 = error (no result written, so the chain stops instead of guessing).
 
-use motion_core::animate::{parse_pick, retarget_clips, retarget_with, round};
+use motion_core::animate::{
+    parse_pick, retarget_clips, retarget_keeping, retarget_with, round, Keep,
+};
 use motion_core::contact::Options as ContactOptions;
 use motion_core::fixture::{self, Naming};
 use motion_core::glb::Document;
@@ -202,8 +204,27 @@ pub fn cmd_animate(cmd: &Cmd) -> CmdResult {
     };
     let contact = contact_opts(cmd)?;
     let pin = !cmd.flag("no-pin");
-    let (out, reports) = retarget_with(&doc, &sources, fps, pick.as_ref(), contact.as_ref(), pin)
-        .map_err(|e| (3, e))?;
+    let mut keep = Keep {
+        clips: cmd.flag("keep-clips"),
+        sockets: cmd.flag("keep-sockets"),
+        ..Default::default()
+    };
+    let (out, reports) = retarget_keeping(
+        &doc,
+        &sources,
+        fps,
+        pick.as_ref(),
+        contact.as_ref(),
+        pin,
+        &mut keep,
+    )
+    .map_err(|e| (3, e))?;
+    // With `--keep-clips` the passes below touch only the clips made here.
+    let made: Vec<String> = if keep.clips {
+        reports.iter().map(|c| c.name.clone()).collect()
+    } else {
+        Vec::new()
+    };
     // Optional passes on the retargeted clips, in order: the body
     // stylizer (on the clips `--stylize` names, `attacks` = the attack
     // clips), then `clean` (floor, lifts, plant lock).
@@ -233,6 +254,11 @@ pub fn cmd_animate(cmd: &Cmd) -> CmdResult {
                     .filter(|c| !c.is_empty())
                     .collect()
             };
+            let names: Vec<String> = if keep.clips {
+                names.into_iter().filter(|n| made.contains(n)).collect()
+            } else {
+                names
+            };
             if names.is_empty() {
                 out
             } else {
@@ -249,7 +275,11 @@ pub fn cmd_animate(cmd: &Cmd) -> CmdResult {
     };
     let out = if cmd.flag("clean") {
         use motion_core::clean::{clean_glb, CleanOptions};
-        let (o, reps) = clean_glb(&out, &CleanOptions::default(), &[], None).map_err(|e| (3, e))?;
+        let (o, reps) = if keep.clips && made.is_empty() {
+            (out, Vec::new())
+        } else {
+            clean_glb(&out, &CleanOptions::default(), &made, None).map_err(|e| (3, e))?
+        };
         for c in &reps {
             extra.push_str(&format!(
                 "  clean {}: ground {:+.1} cm, hips up to {:.1} cm, {} plants locked\n",
@@ -296,6 +326,12 @@ pub fn cmd_animate(cmd: &Cmd) -> CmdResult {
         }
     }
     r.push_str(&extra);
+    for name in &keep.skipped {
+        r.push_str(&format!(
+            "kept the target's own {} (the source's not used)\n",
+            name
+        ));
+    }
     r.push_str(&format!("output: {}\n", output));
     Ok(r)
 }

@@ -139,6 +139,8 @@ animate flags:\n\
   --weapon-length <heights> (default 0.75)  --weapon-clips <a,b> (name parts)\n\
   --contact-ramp <s> (default 0.15)  --proxies <json> (write collision proxies)\n\
   --stylize attacks|<a,b> (body stylizer on those clips)  --clean (then `clean` on every clip)\n\
+  --keep-clips (the target's own clips stay as they are; a source clip of the same name is not used)\n\
+  --keep-sockets (Socket_Hand_* keep their own rotation, not the source's grip)\n\
 \n\
 keypose flags:\n\
   --rig <rigged glb> --landmarks <json from python/keypose/landmarks.py> --output <glb>\n\
@@ -259,6 +261,8 @@ fn is_bool_flag(key: &str) -> bool {
             | "no-ground"
             | "no-lock"
             | "keep-hold"
+            | "keep-clips"
+            | "keep-sockets"
             | "contact"
             | "clean"
             | "only"
