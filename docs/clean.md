@@ -1,7 +1,8 @@
 # Clean: fix a rigged GLB's own clips
 
 `motionforge clean --input hero.glb --output out.glb [--clip NAME]
-[--suffix _clean] [--no-ground] [--no-lock] [--contact] [--report r.json]`
+[--suffix _clean] [--no-ground] [--no-lock] [--keep-hold] [--contact]
+[--report r.json]`
 (`rust/core/src/clean.rs`), or `animate ... --clean` after a retarget.
 It fixes, on every clip, the defects `motion check` (`docs/motion-check.md`)
 measures where the fix is not a judgment call. Thresholds are motion
@@ -18,15 +19,34 @@ check's, scaled by the character's height.
    hips come up by the smaller sink; a foot still under is lifted by leg
    IK with its world rotation kept. Lifts ease in and out over 3 frames.
 3. **Plants locked.** Plants that slide more than 2.5 cm: the point that
-   is down (heel side or ball) stays where it went down; when the other
-   point takes over it starts from where the lock had it. Leg IK, eased
-   over 3 frames. Not on in-place cycles (their stance speed is the
-   game's to match), not on a plant that would move the foot more than
+   is down (heel side or ball) stays where it went down. When the other
+   point takes over, the first still holds across that frame (as `motion
+check` follows it) and the new one carries on from there. Leg IK,
+   eased over 3 frames. Not on a plant that would move the foot more than
    35 cm (a fall or a drag).
+   **In-place cycles** (a walk or a jog keyed on the spot; `motion check`
+   reads a treadmill under them): a real pelvis speeds up and slows down
+   within each step while the stance foot stays put; keyed in place, that
+   shows as a stance foot wandering back and forth on the belt, which no
+   playback speed can match. The body rides over the feet instead: per
+   pair of frames the planted feet's mean step is what the belt should
+   have moved them; the belt is the mean of those steps over the cycle
+   (so the cycle still ends where it starts) and the hips take the
+   difference, smoothed round the loop (at most 8 cm; a cycle with under
+   a quarter of its frames supported, or needing more, is left alone).
+   Then every plant is locked on that belt, round the loop. The report
+   gives the belt (`belt_mps`, at 1.75 m) and the furthest the hips moved
+   (`ride_max_cm`).
 4. **Arms out of the body** (`--contact`, off by default): the contact
    pass `animate` runs ([contact.md](contact.md)). Off because on the
    reference clips it jitters and turns wrists past their limits
    ([archive/log.md](archive/log.md)).
+
+5. **A loop's held first pose.** A loop whose second key repeats the
+   first on every channel, and whose last key closes it, stands still for
+   one key every time round. The first key is dropped (`--keep-hold`
+   leaves it; the report gives `hold_dropped_ms`). A clip that does not
+   end where it starts, and a pose that never moves, keep their timing.
 
 Twist helpers are re-driven from their drivers. Clips are resampled at
 30 fps (as `motion check` and the stylizer sample them).
@@ -40,7 +60,19 @@ Twist helpers are re-driven from their drivers. Clips are resampled at
   hips come up 6 cm there, frames 4 or more away are untouched;
 - a jump (hips 20 cm up on 6 of 20 frames): no shift, still 6 frames
   in the air;
-- a foot slid 8 cm through a plant: locked, the plant's slide after is 0.
+- a foot slid 8 cm through a plant: locked, the plant's slide after is 0;
+- the same slide while the heel lifts and the ball takes over: locked
+  through the switch, slide after under 1e-6 m (2.9 cm leaked there before
+  2026-12-11);
+- an in-place walk built on a 1.2 m/s belt whose stance feet wander 2 cm
+  back and forth twice a cycle: no plant slides after, the belt read back
+  is within 0.02 m/s of 1.2, the hips moved between half and one and a
+  half times the wander, the last frame still repeats the first;
+- the same walk with no wander: the hips move under 0.1 mm, nothing is
+  locked;
+- a loop keyed 24 a second with its first key repeated: one key shorter,
+  the rest moved up; a one-shot, a loop held on one channel only and a
+  still pose are untouched (`rig.rs`, `hold_tests`).
 
 ## Reference clip suite (2026-11-13)
 
@@ -56,3 +88,57 @@ The seven generated locomotion/attack clips come up 98-103 cm (they stood in the
 floor to the waist), while adversary and companion takes drop 7-25 cm (they
 hovered). 26 s for the 31 clips on an Apple Silicon workstation, most of it
 sampling. Iterations and what was dropped: [archive/log.md](archive/log.md).
+
+## The game's cast (2026-12-11)
+
+The game's shared clip library (31 clips) put on 17 of the cast's rigs with
+`animate --clean`, before and after the 2026-12-11 changes (the in-place
+cycle ride, the lock through a heel-to-ball roll, and the IK's natural bend
+side, [contact.md](contact.md)). Six rigs were looked at while the changes
+were made (tune); eleven were only ever scored (held-out). Median of the
+rigs; in brackets, rigs better / worse.
+
+| measure (sum or share over the 31 clips) | tune (6)           | held-out (11)        |
+| ---------------------------------------- | ------------------ | -------------------- |
+| frames in a sliding plant %              | 9.1 -> 3.0 (6/0)   | 11.2 -> 5.3 (11/0)   |
+| slide cm                                 | 79.8 -> 45.7 (6/0) | 110.7 -> 76.0 (11/0) |
+| frames past a joint limit %              | 24.6 -> 23.7 (6/0) | 24.4 -> 23.3 (11/0)  |
+| back-and-forth mm                        | 24.8 -> 21.3 (5/1) | 21.1 -> 19.4 (10/0)  |
+| frames with a limb in the body %         | 12.6 -> 12.8 (1/4) | 15.3 -> 14.8 (2/7)   |
+| the four in-place cycles: sliding %      | 51.6 -> 11.5 (6/0) | 49.2 -> 11.5 (11/0)  |
+| the four in-place cycles: slide cm       | 38.5 -> 9.4 (6/0)  | 35.5 -> 8.4 (11/0)   |
+
+Floating and under-floor frames did not change (2.7% and 3.6%; 0). The
+limb-in-body changes are within 7 frames of 1,462 on every rig, either way.
+What is left on the cycles is the jog. After the pass its stance feet move
+at one speed to the frame, but `motion check` takes the belt as the median
+speed of every frame a foot is under 5 cm, and on a jog only about 5 of
+those 9 frames are stance: its belt reads 8-10% slower than the stance
+(2.88 against 3.21 m/s on the library's own skeleton), so each planted
+frame scores a constant 1.05 cm of drift. The measure was not changed.
+
+    python3 tools/bench/cast_bench.py run --rigs RIGS.tsv --clips LIB.glb \
+        --out OLD --configs clean --bin <motionforge at 46349e6>
+    python3 tools/bench/cast_bench.py run --rigs RIGS.tsv --clips LIB.glb \
+        --out NEW --configs clean --bin <motionforge at a6ff422>
+    python3 tools/bench/cast_bench.py compare OLD NEW
+    python3 tools/bench/cast_bench.py compare OLD NEW --clips walk,jog,run,sf_walk
+
+The hero's own 32 clips through `clean` (sums over the clips, `motion
+check`): slide 413.7 -> 47.5 cm, frames with both feet off the floor 946 ->
+145, deepest foot under the floor 5.3 -> 0 cm, back-and-forth 4.65 -> 5.04
+mm, joint-limit frames 200 -> 201, limb-in-body frames 679 -> 682. Four
+loops (idle, walk, jog, run) held their first pose 42 ms. What is left of
+the slide is a death (39.5 cm: brought down 9 cm onto the floor, its
+collapsing feet now count as plants; a drag over 35 cm is not locked) and
+the jog (8.0 cm, as above).
+
+    motionforge clean --input hero.glb --output new.glb --report r.json
+    motionforge motion check hero.glb --json > old.json
+    motionforge motion check new.glb --json > new.json
+    python3 tools/bench/motion_compare.py old=old.json new=new.json
+
+Tried and dropped: sampling `clean` at the clip's own key rate instead of
+30 a second (so untouched keys come back as they were). On the hero's
+clips it left 22 cm more slide (69.5 against 47.5 cm): plants found at 24
+keys a second are not the ones `motion check` finds at 30.

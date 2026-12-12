@@ -29,7 +29,15 @@ gets it and the game needs no code.
 2. **Per frame**: find the wrist offset that clears every contact (push
    along the deepest contact's normal, solve two-bone arm IK, measure
    again; the shoulder stays put, the elbow keeps its bend plane, the
-   hand keeps its world rotation). A blade that cuts the body is swung
+   hand keeps its world rotation). The IK (`contact::solve_arm`, also
+   `clean`'s leg IK) bends a limb the natural way when the clip has it
+   within 20 deg past straight about its anatomical hinge
+   (`contact::ik::NATURAL_SIDE`, twice what `motion check` allows past
+   straight): on a straight limb the side it is bent to is noise, and
+   shortening an arm read 4 deg past straight folded the elbow 64 deg
+   backward (`ik.rs` tests; on the cast's sword cuts, elbows 34-44 deg the
+   wrong way). A limb the clip holds clearly bent the other way keeps its
+   side. A blade that cuts the body is swung
    clear about the wrist first (up to 40 deg), then the wrist moves.
    Caps keep the swing's intent: the wrist moves at most 12% of the
    character's height.

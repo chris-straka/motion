@@ -125,6 +125,108 @@ motion (repo motionforge, command motionforge)
 
 Copies mocap onto our rigs, cleans and checks clips, authors sword attacks and makes creature gaits; today it is step 3 of the character route (`tools/tripo_rig.py`: standardize, sockets, clips) and the clip maker of the creature route.
 
+### Status on today's cast (2026-12-11)
+
+The review below is the 2026-11-18 wording; every item in it except motion-5
+and the round-trip gate of motion-10 landed on 2026-11-19
+(`docs/archive/log.md`). This section is what holds today.
+
+**What the game plays.** 48 rigs on the standard humanoid (counted from each
+rig file's skin joints): 41 have 56 joints, five fingers a hand (30 finger
+joints) and 4 twist helpers; 6 have 26 joints and no finger bones; 1 has 22.
+None has the three-segment hand. 33 creatures have their own skeletons. One
+character (the hero) carries its own 32 clips; every other humanoid plays the
+shared 31-clip library, copied onto it at run time by joint name (world
+rotations, no foot pin, no contact pass). The sword hand is closed at run time
+by the game from its own grip data, not by the clips.
+
+**Verdict per item.**
+
+| item                                       | state                                             | does it apply to today's rigs?                                                                                                                                                                                                                                            |
+| ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| motion-1 skin grip measure                 | landed 2026-11-19 (`153822d`)                     | The measure stands. Its case does not: no rig has the three-segment hand, and the game closes the hand itself, so a clip's grip score reads the clip's relaxed fingers (the hero's clips: 0.07-0.18, curl 3-6 deg), not what is on screen. Not a failure to fix in clips. |
+| motion-2 two red tests                     | landed (`6d1d261`), nothing loosened              | Done. CI on main is green (run 48501900326 on `d0740bc`); the one red run before it (48479156413) was a package mirror failing in the Blender job.                                                                                                                        |
+| motion-3 guarded gate                      | landed (`015c9de`)                                | Applies as is.                                                                                                                                                                                                                                                            |
+| motion-4 three-segment hand on the hilt    | landed (`b296634`)                                | Obsolete for the cast: no such rig is played. Kept in the code for any rig that has one.                                                                                                                                                                                  |
+| motion-5 new copies into the game          | done 2026-12-11 on a game branch, not on its main | Applies, changed: the two rigs it names are gone. The hero's 32 clips and the shared library went through today's `clean`; the owner judges the film. Numbers below.                                                                                                      |
+| motion-6 forearm roll                      | landed (`335da4b`), 80 deg                        | Applies to the 7 rigs without twist helpers; the other 41 have them.                                                                                                                                                                                                      |
+| motion-7 giant pass                        | landed (`42f6a74`)                                | Applies. Checked on the hero's clips at k=4 (below); one defect fixed (an in-place walk slid 45.8 cm under the default timing).                                                                                                                                           |
+| motion-8 pro bench held-out                | landed (`b2270cd`, `3cf2c1e`)                     | Applies as is. The cast bench (`tools/bench/cast_bench.py`) is the same idea on the game's own rigs.                                                                                                                                                                      |
+| motion-9 creatures that aren't four-legged | landed (`8add1aa`)                                | Applies (33 creature skeletons). Not looked at here.                                                                                                                                                                                                                      |
+| motion-10 video in, scored clip out        | intake built, round-trip gate open                | Applies, and it is where today's worst clips came from: the hero's ten video-made clips were put on with `animate --no-pin --no-contact` and slid 36-51 cm on the attacks. Through `clean` they slide 0. The route should end in `animate` and `clean`.                   |
+| motion-11 video-model terms                | landed (`fe72a84`)                                | Applies as is.                                                                                                                                                                                                                                                            |
+| motion-12 code health                      | landed (`ee69089`)                                | Applies as is.                                                                                                                                                                                                                                                            |
+| motion-13 docs that agree                  | landed (`8413c42`, `f146ea6`)                     | This section replaces the stale parts of the review.                                                                                                                                                                                                                      |
+
+**What fails on today's rigs, measured** (`tools/bench/cast_bench.py`, the
+library's 31 clips on 17 cast rigs: 6 tune, 11 held-out; median of rigs, tune
+/ held-out; `docs/clean.md` has the commands):
+
+| how the clips get onto the rig        | sliding-plant frames % | floating frames % | deepest sink cm | limb in body % |
+| ------------------------------------- | ---------------------- | ----------------- | --------------- | -------------- |
+| plain copy (what the game does today) | 27.1 / 27.1            | 49.7 / 51.1       | 38.0 / 40.5     | 69.2 / 66.9    |
+| `animate`                             | 26.9 / 26.5            | 49.7 / 51.1       | 38.0 / 40.5     | 12.3 / 14.6    |
+| `animate --clean`, before 2026-12-11  | 9.1 / 11.2             | 2.7 / 3.6         | 0 / 0           | 12.6 / 15.3    |
+| `animate --clean`, now                | 3.0 / 5.3              | 2.7 / 3.6         | 0 / 0           | 12.8 / 14.8    |
+
+Half the library's frames float and its deaths and dodges sink to the knee,
+on every rig: the library itself carries height offsets. Under the plain
+copy two frames in three have an arm or the blade in the body. Neither is
+a rig matter; both are what `clean` and the contact pass are for.
+
+**Fixed 2026-12-11** (tests with known answers; held-out rigs moved with
+the tuning rigs, `docs/clean.md`):
+
+- In-place cycles: the body rides over its planted feet and every plant
+  holds on one belt. Walk and heavy walk on the hero: 12.1 and 15.4 cm of
+  slide to 0.
+- A locked plant holds through a heel-to-ball roll (2.9 cm leaked per switch).
+- The IK bends a near-straight limb the natural way (elbows 34-44 deg
+  backward on the cast's sword cuts; third-worst clip past its limits
+  52.5 -> 32.4 deg on the held-out rigs).
+- A loop's held first pose is dropped: the hero's idle, walk, jog and run
+  each stood still 42 ms every time round.
+- A clip library (no skin) is a clip source for `animate`, `motion check`
+  and `clean`.
+- Giant pass: an in-place cycle takes the plain slow-down.
+
+**motion-5, on the game branch.** The hero's 32 clips (`motion check`, sums
+over the clips, old -> new): slide 413.7 -> 47.5 cm, frames with both feet
+off the floor 946 -> 145, deepest foot under the floor 5.3 -> 0 cm,
+back-and-forth 4.65 -> 5.04 mm, joint-limit frames 200 -> 201, limb-in-body
+frames 679 -> 682 (no contact pass: `clean --contact` takes those to 55 but
+moves arms, which is the owner's call). The library, cleaned on its own
+skeleton and copied plainly onto the 17 rigs: floating 49.7 / 51.1% -> 1.9 /
+2.7%, deepest sink 38.0 / 40.5 -> 1.3 / 1.8 cm; slide does not fall (312 /
+316 -> 373 / 346 cm: the feet now reach the floor and count as plants, and a
+plain copy onto other proportions slides them). Only `animate --clean` per
+character takes the slide out.
+
+**motion-7 on today's rig.** The hero's 32 cleaned clips at k=4: all 32
+exactly twice as long, 2 m -> 8 m tall, root travel x4 (0.135 -> 0.538 m,
+0.344 -> 1.374 m), the same number of plants on 28 of 32. Left: a dodge
+roll with no plants at 1x scores 6 plants and 80 cm of slide at k=4, because
+`motion check`'s plant speed (0.75 m/s at 1.75 m) is not Froude-scaled; the
+foot paths are the same.
+
+    motionforge giant --input hero_clean.glb --output giant.glb --scale 4
+    motionforge motion check giant.glb --no-through --json
+
+**Open, for the owner.**
+
+1. Should every character get its own baked clips (`animate --clean`,
+   about 0.7 MB each) instead of the run-time copy? It is the only route
+   that takes the slide and the limbs out of the body per character.
+2. `motion check`'s treadmill belt is a median over every low frame, which
+   reads 8-10% slow on a jog and scores still feet as drifting
+   (`docs/clean.md`). Changing it changes a gate.
+3. Two library clips are bad at the source, on every rig and in the plain
+   copy too: a twirl with elbows 119 deg past straight and a death with a
+   knee 169 deg past. They need new source clips, not a fix here.
+4. `clean --contact` on the hero (limb-in-body 682 -> 55 frames,
+   back-and-forth 5.04 -> 7.09 mm): take it or not, by eye.
+5. `clean` writes clips at 30 a second; the hero's were keyed at 24.
+
 ### Works today?
 
 - The game’s 19 humanoid clips are Quaternius UAL clips retargeted by it (`_tools/asset-pipeline.md:497-520`); `bevy/src/skeleton.rs` and `bevy/src/clip_retarget.rs` follow its standard humanoid. The game still plays the old copies: pinned hips, the old hold, no finger bones (`<game>/docs/projects.md:400-404`).
@@ -173,6 +275,9 @@ Copies mocap onto our rigs, cleans and checks clips, authors sword attacks and m
   - Worth it? Not as the first path. The human attacks already come from UAL/Mixamo mocap, Kimodo and key poses. A giant's weight is a timing problem (item 4 above), and video doesn't solve it. The railway giant is arms only, upside down, which a filmed person can't act and key poses can. Build the giant pass first (motion-7). Build a "video in, scored clip out" intake on GEM-X, fed by the owner's own filmed moves (motion-10). Let generated video in only after the terms are read (motion-11). Generated video pays off most for non-human bodies, where MoCapAnything V2 (MIT) is the lead. (Updated 2026-12-09 (owner): Google Flow -> GEM-X (`assetgen` `gen motion video`, built & verified on `f` 2026-11-28, job `4zamccj6`) is now active for bespoke humanoid acting/animations as well as beasts; `docs/licensing.md` video-model rows are in place.)
 
 ### Work items
+
+State and relevance of each item: the table in "Status on today's cast"
+above. The wording below is the 2026-11-18 review's.
 
 - **motion-1 Grip measure read from the hand's skin, judged blind.** Why: whether the three-segment rig's hand is 9.1 cm short depends on a bone ratio nobody has checked by eye. Measure how much of the handle's circumference sits within reach of palm and finger skin (skinned vertices of hand and finger bones), plus handle-to-palm-surface distance. Calibrate it with `gk blind make` at the hand camera and the game camera, with planted cases (open hand, fingertip socket, handle 10 cm off) and a can't-tell control. Gate missing: write `tools/bench/grip_gate.sh` first (from fleet job y45x3xbz's script: the three-segment rig, the five-finger rig and the planted rigs). Pass: every planted case < 0.3, the five-finger rig >= 0.9, blind judge agrees on at least 4 of 5 pairs, controls answered can't-tell. Who: Opus. Needs: none.
 - **motion-2 The two red tests made honest.** Why: CI is red on main, so every later change lands on red. Add an exact final wrist step after the damped pass, or prove 3.6e-8 m is the solver's real floor. Rewrite the mitten test against motion-1's measure. Gate: `fleet run --snapshot --cores 4 -- sh -c 'cd rust && cargo fmt --all --check && cargo test --locked --release'` passes 223 of 223, and the GitHub `ci` run on the push is green. No tolerance loosened. Who: Opus. Needs: motion-1 for the second test.

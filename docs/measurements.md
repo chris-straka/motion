@@ -5,6 +5,11 @@ Every numeric claim in these docs, with the command behind it. All run
 build unless noted. Fixture paths are `tests/fixtures/`; goldens pin
 the CLI outputs byte-for-byte.
 
+## The game's cast: clean, cycles, IK bend side (2026-12-11)
+
+See `docs/clean.md` ("The game's cast": 17 rigs, tune and held-out, before
+and after, with the commands) and `PLAN.md` ("Status on today's cast").
+
 ## Motion check and body stylizer (2026-11-12)
 
 See `docs/motion-check.md` (known-answer tests, the game's 31 clips
