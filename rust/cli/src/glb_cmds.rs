@@ -1196,6 +1196,13 @@ pub fn cmd_clean(cmd: &Cmd) -> CmdResult {
             c.lock_frames,
             c.lock_max_m * 100.0
         ));
+        if c.belt_mps > 0.0 {
+            r.push_str(&format!(
+                "  in-place cycle: belt {:.2} m/s, hips ride up to {:.1} cm\n",
+                c.belt_mps,
+                c.ride_max_m * 100.0
+            ));
+        }
         if let Some(ct) = &c.contact {
             r.push_str(&contact_line(ct));
         }
