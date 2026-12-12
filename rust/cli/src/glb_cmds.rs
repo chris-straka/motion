@@ -1156,6 +1156,7 @@ pub fn cmd_clean(cmd: &Cmd) -> CmdResult {
     let opts = CleanOptions {
         ground: !cmd.flag("no-ground"),
         lock: !cmd.flag("no-lock"),
+        hold: !cmd.flag("keep-hold"),
         contact: if cmd.flag("contact") {
             contact_opts(cmd)?.map(|mut o| {
                 if cmd.get("contact-ramp").is_none() {
@@ -1196,6 +1197,12 @@ pub fn cmd_clean(cmd: &Cmd) -> CmdResult {
             c.lock_frames,
             c.lock_max_m * 100.0
         ));
+        if c.hold_dropped_s > 0.0 {
+            r.push_str(&format!(
+                "  loop held its first pose: {:.0} ms taken out\n",
+                c.hold_dropped_s * 1000.0
+            ));
+        }
         if c.belt_mps > 0.0 {
             r.push_str(&format!(
                 "  in-place cycle: belt {:.2} m/s, hips ride up to {:.1} cm\n",

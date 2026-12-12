@@ -31,6 +31,12 @@
 //! 4. **Arms out of the body** (opt-in, `--contact`). The contact pass
 //!    (`contact::fix_clip`), as `animate` runs it.
 //!
+//! 5. **A loop's held first pose.** A loop whose second key repeats the
+//!    first on every channel (and whose last key closes it) stands still
+//!    for one key every time round: the first key is dropped
+//!    (`Animation::drop_loop_hold`). A clip that does not end where it
+//!    starts keeps its timing.
+//!
 //! Thresholds are `motion check`'s, scaled by the character's height.
 //! Twist helpers are re-driven from their drivers afterwards.
 
@@ -61,6 +67,8 @@ pub const LOCK_MAX: f64 = 0.35;
 pub struct CleanOptions {
     pub ground: bool,
     pub lock: bool,
+    /// Drop a loop's held first key (`Animation::drop_loop_hold`).
+    pub hold: bool,
     /// The contact pass, when given.
     pub contact: Option<ContactOptions>,
 }
@@ -70,6 +78,7 @@ impl Default for CleanOptions {
         CleanOptions {
             ground: true,
             lock: true,
+            hold: true,
             // Off by default: on the game's 31 clips it took through-body
             // frames 889 -> 186 but doubled back-and-forth and added wrist
             // turns past their limits (docs/archive/log.md, 2026-11-13).
@@ -92,6 +101,8 @@ pub struct CleanReport {
     pub plants_locked: usize,
     pub lock_frames: usize,
     pub lock_max_m: f64,
+    /// A loop's held first key taken out, seconds (0 for none).
+    pub hold_dropped_s: f64,
     /// An in-place cycle: the belt its planted feet stand still on after
     /// the pass (m/s on a 1.75 m body; 0 for any other clip)...
     pub belt_mps: f64,
@@ -115,6 +126,12 @@ impl CleanReport {
             ("lock_frames", Json::num(self.lock_frames as f64)),
             ("lock_max_cm", cm(self.lock_max_m)),
         ];
+        if self.hold_dropped_s > 0.0 {
+            f.push((
+                "hold_dropped_ms",
+                Json::num((self.hold_dropped_s * 10000.0).round() / 10.0),
+            ));
+        }
         if self.belt_mps > 0.0 {
             f.push((
                 "belt_mps",
@@ -518,7 +535,10 @@ fn lock_offsets(
         let slide: f64 = (a..b - 1)
             .map(|g| flat(fpos(g + 1, low[g].0) - fpos(g, low[g].0)).length())
             .sum();
-        if slide <= SKATE_DISTANCE * k {
+        // A cycle's plants all hold: what one plant slides is under the
+        // threshold, but left in, the stance speed is not the belt's and
+        // every plant drifts on it.
+        if !cycle && slide <= SKATE_DISTANCE * k {
             continue;
         }
         // The point that is down stays where it is. When another point
@@ -542,7 +562,9 @@ fn lock_offsets(
         }
         // A plant that would have to move the foot far is a fall or a
         // deliberate drag, not a skate.
-        if plant_off.iter().any(|o| o.length() > LOCK_MAX * k) {
+        if plant_off.iter().any(|o| o.length() > LOCK_MAX * k)
+            || plant_off.iter().all(|o| o.length() < 1e-7)
+        {
             continue;
         }
         locked += 1;
@@ -756,6 +778,13 @@ pub fn clean_glb(
         if !clips.is_empty() && !clips.contains(&anim.name) {
             continue;
         }
+        let mut anim = anim.clone();
+        let hold = if opts.hold {
+            anim.drop_loop_hold()
+        } else {
+            0.0
+        };
+        let anim = &anim;
         let (times, mut frames) = motioncheck::sample(&rig, anim, None);
         let name = match suffix {
             Some(s) => format!("{}{}", anim.name, s),
@@ -772,6 +801,7 @@ pub fn clean_glb(
             opts,
         );
         rep.name = name.clone();
+        rep.hold_dropped_s = hold;
         let nodes = written_nodes(&rig, &map, anim);
         let json = crate::stylize_body::encode_clip(&mut out, &rig, &name, &times, &nodes, &frames);
         new_anims.push((ai, json));

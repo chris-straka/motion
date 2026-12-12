@@ -1036,6 +1036,7 @@ pub fn giant_glb(
             let clean_opts = CleanOptions {
                 ground: !effective_pin_pelvis,
                 lock: true,
+                hold: false,
                 contact: None,
             };
             for _ in 0..2 {
