@@ -1207,4 +1207,35 @@ fn retarget_keeping_leaves_the_targets_own_clips_and_sockets() {
     assert!(reports.is_empty());
     assert_eq!(keep.skipped, ["own"]);
     assert_eq!(Animation::load_all(&out).unwrap().len(), 1);
+
+    // With `replace` it takes the target's clip's place; the rest stay.
+    let (two, _) = retarget_keeping(
+        &target,
+        &sources,
+        30.0,
+        None,
+        None,
+        false,
+        &mut Keep {
+            clips: true,
+            sockets: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut keep = Keep {
+        clips: true,
+        replace: true,
+        ..Default::default()
+    };
+    let (out, reports) =
+        retarget_keeping(&two, &sources, 30.0, Some(&clash), None, false, &mut keep).unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(keep.replaced, ["own"]);
+    let names: Vec<String> = Animation::load_all(&out)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.name)
+        .collect();
+    assert_eq!(names, ["walk", "own"]);
 }

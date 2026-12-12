@@ -205,8 +205,9 @@ pub fn cmd_animate(cmd: &Cmd) -> CmdResult {
     let contact = contact_opts(cmd)?;
     let pin = !cmd.flag("no-pin");
     let mut keep = Keep {
-        clips: cmd.flag("keep-clips"),
+        clips: cmd.flag("keep-clips") || cmd.flag("replace-clips"),
         sockets: cmd.flag("keep-sockets"),
+        replace: cmd.flag("replace-clips"),
         ..Default::default()
     };
     let (out, reports) = retarget_keeping(
@@ -326,6 +327,9 @@ pub fn cmd_animate(cmd: &Cmd) -> CmdResult {
         }
     }
     r.push_str(&extra);
+    for name in &keep.replaced {
+        r.push_str(&format!("replaced the target's own {}\n", name));
+    }
     for name in &keep.skipped {
         r.push_str(&format!(
             "kept the target's own {} (the source's not used)\n",

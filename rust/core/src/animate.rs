@@ -558,8 +558,13 @@ pub struct Keep {
     /// The target's `Socket_Hand_*` keep their own rotation instead of
     /// turning to the source's grip (`sync_sockets`).
     pub sockets: bool,
+    /// With `clips`: a source clip named like one of the target's replaces
+    /// it instead of being left out (its name lands in `replaced`).
+    pub replace: bool,
     /// Out: source clips left out because the target has one of that name.
     pub skipped: Vec<String>,
+    /// Out: the target's clips a source clip of the same name replaced.
+    pub replaced: Vec<String>,
 }
 
 /// [`retarget_with`], leaving what `keep` names as it was.
@@ -623,7 +628,20 @@ pub fn retarget_keeping(
             }
         }
     }
-    if keep.clips {
+    if keep.clips && keep.replace {
+        let gone: Vec<String> = own
+            .iter()
+            .filter(|n| jobs.iter().any(|(_, _, j)| j == *n))
+            .cloned()
+            .collect();
+        out.array_mut("animations").retain(|a| {
+            !a.get("name")
+                .and_then(Json::as_str)
+                .is_some_and(|n| gone.iter().any(|g| g == n))
+        });
+        used_names.retain(|n| !gone.contains(n));
+        keep.replaced = gone;
+    } else if keep.clips {
         jobs.retain(|(_, _, name)| {
             let clash = own.contains(name);
             if clash {

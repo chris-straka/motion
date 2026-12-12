@@ -130,8 +130,9 @@ above 0.5 deg) and root travel. Clip names are kept (`-2` on clashes).
 A character that has clips of its own keeps them with `--keep-clips`:
 they come out key for key, the source's clips are added beside them, and
 a source clip with the name of one of the character's is left out (the
-report says which); `--clean` and `--stylize` then touch only the clips
-made in this run. `--keep-sockets` leaves the `Socket_Hand_*` rotations as
+report says which); `--replace-clips` instead puts the source's clip in
+its place. `--clean` and `--stylize` then touch only the clips made in
+this run. `--keep-sockets` leaves the `Socket_Hand_*` rotations as
 they are, so a weapon sits in the hand as it did before the clips were
 baked (test: `retarget_keeping_leaves_the_targets_own_clips_and_sockets`).
 
