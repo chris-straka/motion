@@ -116,8 +116,15 @@ each target bone is turned (shortest arc, toward the first child both
 rigs have) so its rest direction matches the source's, so a clip made on
 an A-pose rig plays with the same bone directions on a T-pose rig
 instead of lifting its arms by the 45 deg rest difference (test:
-`retarget_aligns_rest_poses`, directions within 0.05 deg). Each clip reports a
-self-check (`max_error_deg`, world rotation mismatch; the adapter fails
+`retarget_aligns_rest_poses`, directions within 0.05 deg). The clavicles
+are left out: where the shoulder joint sits is the body's build, so a
+clavicle keeps its own rest slope and takes only the source's motion
+about its rest (test: `a_clavicle_keeps_its_own_rest_slope`; turned to
+the source's slope, the 14 library clips that never move a clavicle held
+both shoulders a median 4.8 cm low on the six tune rigs of the cast and
+2.4 cm on the twelve held-out, at 1.75 m, 7.7 cm at worst; now 0.1 cm).
+The upper arm is aligned on its own, so the arm's direction is the same.
+Each clip reports a self-check (`max_error_deg`, world rotation mismatch; the adapter fails
 above 0.5 deg) and root travel. Clip names are kept (`-2` on clashes).
 
 Then the contact pass runs on every clip (`docs/contact.md`; the
