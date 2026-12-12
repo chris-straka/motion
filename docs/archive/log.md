@@ -744,3 +744,24 @@ copy. `tools/bench/cast_bench.py` scores the library on those rigs (6 tune,
 - **Cost seen:** `animate` with the contact pass takes 1-3 minutes per rig
   for 31 clips on 4-6 thousand vertices and over 15 minutes on a
   13-thousand-vertex body (a loaded 10-core Apple Silicon machine).
+- **Clavicles (`98c7ba9`).** A rig check of the cast by another tool the
+  same day read `humanoid::main_children` as the cause of a hero's slumped
+  shoulders (fixed by hand in the game earlier). Measured here: `animate`
+  on the 18 bench rigs, the shoulder joint's height in its parent's frame
+  against rest, median over each clip's frames. The 14 library clips that
+  never move a clavicle: 4.8 cm low (median of 6 tune rigs), 2.4 cm (12
+  held-out), 7.7 cm at worst, the same on both sides for the whole clip;
+  after, 0.1 cm (0.8 at worst). The game's own run-time retarget already
+  left clavicles out of rest alignment.
+- **The cast count was first taken from a stale checkout** of the game (63
+  commits behind its main): 48 humanoids, 7 without finger joints. On its
+  main: 45 and 11; every humanoid has upper-arm and thigh twist helpers,
+  none a forearm helper. `PLAN.md` has the right numbers.
+- **Dropped: zeroing the library's steady clavicle offsets.** The 17
+  library clips that came from other skeletons hold each clavicle a steady
+  17-47 deg off the library skeleton's rest (34-37 deg on all seven
+  heavy-weapon clips), which read as the old alignment baked in. A scratch
+  copy with that steady part taken out, through `animate --clean` at
+  `98c7ba9` on six rigs (two tune, four held-out): limb-in-body frames rose
+  on all six (12.9 -> 23.0, 6.8 -> 14.0, 26.6 -> 30.9, 5.2 -> 10.3, 15.3 ->
+  19.8, 7.0 -> 10.5%), past-limit frames on all six. The offsets stay.
