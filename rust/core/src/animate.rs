@@ -161,6 +161,15 @@ fn rest_alignment(src: &Mapped, tgt: &Mapped, name: &str, yaw: Quat) -> Quat {
     let (Some(ts), Some(ss)) = (tgt.map.node_of(name), src.map.node_of(name)) else {
         return Quat::IDENTITY;
     };
+    // A clavicle keeps its own rest slope. Where the shoulder joint sits is
+    // the body's build, not the clip's pose: turned to the source's slope,
+    // a clip whose clavicles never move held both shoulders 4.9 cm low (at
+    // 1.75 m) on a cast rig for its whole length. The clavicle still takes
+    // the source's motion about its rest, and the upper arm is aligned on
+    // its own, so the arm's direction does not change.
+    if name.starts_with("DEF-shoulder.") {
+        return Quat::IDENTITY;
+    }
     if let Some(rest) = name.strip_prefix("DEF-") {
         if let Some((stripped, side)) = rest
             .strip_suffix(".L")
@@ -913,5 +922,65 @@ mod tests {
         assert!(neck_deg < 0.01, "neck dir diff {neck_deg} deg");
         let head_deg = tw[3].rotation().angle_to(sw[4].rotation()).to_degrees();
         assert!(head_deg < 0.01, "head rot diff {head_deg} deg");
+    }
+
+    /// Known answer: the source's clavicle slopes 20 deg down, the target's
+    /// is level, and the clip leaves the clavicle alone. The target's
+    /// shoulder joint stays where its body has it (turned to the source's
+    /// slope it sat 0.15 * sin 20 deg = 5.1 cm low), a clavicle shrug in the
+    /// clip still comes across, and the arm points where the source's does.
+    #[test]
+    fn a_clavicle_keeps_its_own_rest_slope() {
+        let (s20, c20) = (20.0f64.to_radians().sin(), 20.0f64.to_radians().cos());
+        let src = make_chain(&[
+            ("DEF-spine", [0.0, 0.9, 0.0]),
+            ("DEF-spine.003", [0.0, 0.4, 0.0]),
+            ("DEF-shoulder.L", [0.03, 0.1, 0.0]),
+            ("DEF-upper_arm.L", [0.15 * c20, -0.15 * s20, 0.0]),
+            ("DEF-forearm.L", [0.2, -0.2, 0.0]),
+            ("DEF-hand.L", [0.18, -0.18, 0.0]),
+        ]);
+        let tgt = make_chain(&[
+            ("DEF-spine", [0.0, 0.9, 0.0]),
+            ("DEF-spine.003", [0.0, 0.4, 0.0]),
+            ("DEF-shoulder.L", [0.03, 0.1, 0.0]),
+            ("DEF-upper_arm.L", [0.15, 0.0, 0.0]),
+            ("DEF-forearm.L", [0.28, 0.0, 0.0]),
+            ("DEF-hand.L", [0.25, 0.0, 0.0]),
+        ]);
+        let transfer = Transfer::new(&src, &tgt);
+
+        // The clip at rest.
+        let rest = vec![None; src.rig.names.len()];
+        let (locals, _) = transfer.frame(&rest);
+        let tw = tgt.rig.world(&locals);
+        let drop = tgt.rig.head(3).y - tw[3].t.y;
+        assert!(
+            drop.abs() < 1e-9,
+            "shoulder joint moved {drop} m off its rest"
+        );
+        let sw = src.rig.world(&rest);
+        let arm_s = (sw[4].t - sw[3].t).normalized();
+        let arm_t = (tw[4].t - tw[3].t).normalized();
+        assert!(
+            arm_s.dot(arm_t) > 1.0 - 1e-12,
+            "the upper arm lost the source's direction"
+        );
+
+        // A 10 deg shrug in the clip is a 10 deg shrug on the target.
+        let mut shrug = vec![None; src.rig.names.len()];
+        shrug[2] = Some(Trs {
+            t: src.rig.rest[2].t,
+            r: Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), 10.0f64.to_radians()),
+            s: Vec3::new(1.0, 1.0, 1.0),
+        });
+        let (locals, _) = transfer.frame(&shrug);
+        let tw = tgt.rig.world(&locals);
+        let rise = tw[3].t.y - tgt.rig.head(3).y;
+        let want = 0.15 * 10.0f64.to_radians().sin();
+        assert!(
+            (rise - want).abs() < 1e-9,
+            "shrug raised the joint {rise} m, want {want}"
+        );
     }
 }
