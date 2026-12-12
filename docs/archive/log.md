@@ -707,32 +707,34 @@ What the game plays was counted first (`PLAN.md`, "Status on today's cast"):
 48 standard humanoids, none with the three-segment hand, one character with
 its own clips and the rest on the shared library through a plain run-time
 copy. `tools/bench/cast_bench.py` scores the library on those rigs (6 tune,
-12 held-out, kept in a local list outside the repo).
+12 held-out, kept in a local list outside the repo). Everything below up to
+the clavicles landed as one commit, `e6b7467`; the clavicle change is the
+commit after it.
 
-- **A clip library is a clip source (`46349e6`).** `clip-lib` drops the
+- **A clip library is a clip source.** `clip-lib` drops the
   skins; `Rig::joints` read skins only, so `animate --clips library.glb`
   failed with "no hips bone found". A file with no skin has every node as a
   joint (`rig_adapters.rs`: retargeting from the library equals retargeting
   from the rig it was cut from, to 1e-9 m).
-- **IK natural side (`0d1156d`).** Tune rigs, config `clean`, first two
+- **IK natural side.** Tune rigs, config `clean`, first two
   rigs before the full run: limit frames 343 -> 337 and 299 -> 289, clips
   with an elbow bent backward 1 -> 0 and 2 -> 0.
-- **In-place cycles (`7716433`, `a6ff422`).** First cut: the hips ride,
+- **In-place cycles.** First cut: the hips ride,
   then plants locked only when they slid over 2.5 cm on the new belt. The
   jog kept 10 cm: what one plant slid was under the threshold, but the
   stance speed was then not the belt's. Locking every plant of a cycle
   fixed the walk and heavy walk to 0; the jog's stance is exact too, and
   what `motion check` still scores on it is its own belt estimate (median
   over all low frames; `docs/clean.md`).
-- **Heel-to-ball (`06aa471`).** A fully locked attack plant still scored
+- **Heel-to-ball.** A fully locked attack plant still scored
   7.3 cm: 1.6-1.9 cm at each frame the lowest foot point changed. The lock
   held the new point from the frame before; the measure follows the old one
   across that frame.
-- **Loop holds (`a6ff422`).** The hero's file had every older clip's first
+- **Loop holds.** The hero's file had every older clip's first
   key repeated (22 of 32 clips; the library's copies do not). On loops that
   is a 42 ms stand-still each time round. `clean` drops it on closed loops
   only; one-shots keep their timing.
-- **Giant (`4f7ebd2`).** At k=4 the hero's in-place walk slid 45.8 cm under
+- **Giant.** At k=4 the hero's in-place walk slid 45.8 cm under
   the default anticipation/settle/hit-stop warp and 0 under the plain
   slow-down; cycles now take the plain one.
 - **Dropped:** `clean` at the clip's own key rate (69.5 against 47.5 cm of
@@ -744,7 +746,7 @@ copy. `tools/bench/cast_bench.py` scores the library on those rigs (6 tune,
 - **Cost seen:** `animate` with the contact pass takes 1-3 minutes per rig
   for 31 clips on 4-6 thousand vertices and over 15 minutes on a
   13-thousand-vertex body (a loaded 10-core Apple Silicon machine).
-- **Clavicles (`98c7ba9`).** A rig check of the cast by another tool the
+- **Clavicles.** A rig check of the cast by another tool the
   same day read `humanoid::main_children` as the cause of a hero's slumped
   shoulders (fixed by hand in the game earlier). Measured here: `animate`
   on the 18 bench rigs, the shoulder joint's height in its parent's frame
@@ -761,7 +763,7 @@ copy. `tools/bench/cast_bench.py` scores the library on those rigs (6 tune,
   library clips that came from other skeletons hold each clavicle a steady
   17-47 deg off the library skeleton's rest (34-37 deg on all seven
   heavy-weapon clips), which read as the old alignment baked in. A scratch
-  copy with that steady part taken out, through `animate --clean` at
-  `98c7ba9` on six rigs (two tune, four held-out): limb-in-body frames rose
+  copy with that steady part taken out, through `animate --clean` with
+  the clavicle change on six rigs (two tune, four held-out): limb-in-body frames rose
   on all six (12.9 -> 23.0, 6.8 -> 14.0, 26.6 -> 30.9, 5.2 -> 10.3, 15.3 ->
   19.8, 7.0 -> 10.5%), past-limit frames on all six. The offsets stay.

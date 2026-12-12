@@ -98,7 +98,7 @@ side, [contact.md](contact.md), and the clavicles left at their own rest
 slope, [adapters.md](adapters.md)). Six rigs were looked at while the
 changes were made (tune); eleven were only ever scored (held-out). A
 twelfth held-out rig, a 13-thousand-vertex body that takes over half an
-hour a run, was scored up to `a6ff422` only; there it moved with the rest
+hour a run, was scored without the clavicle change only; there it moved with the rest
 (sliding frames and slide better on 12 of 12). Median of the rigs; in
 brackets, rigs better / worse.
 
@@ -135,11 +135,15 @@ those 9 frames are stance: its belt reads 8-10% slower than the stance
 frame scores a constant 1.05 cm of drift. The measure was not changed.
 
     python3 tools/bench/cast_bench.py run --rigs RIGS.tsv --clips LIB.glb \
-        --out OLD --configs clean --bin <motionforge at 46349e6>
+        --out OLD --configs clean --bin <motionforge before e6b7467 (*)>
     python3 tools/bench/cast_bench.py run --rigs RIGS.tsv --clips LIB.glb \
-        --out NEW --configs clean --bin <motionforge at 98c7ba9>
+        --out NEW --configs clean --bin <motionforge with the clavicle change>
     python3 tools/bench/cast_bench.py compare OLD NEW
     python3 tools/bench/cast_bench.py compare OLD NEW --clips walk,jog,run,sf_walk
+
+(\*) `e6b7467` is all of the 2026-12-11 `clean`, IK and giant changes in one
+commit. Its parent cannot read a clip library that has no skin, so the
+old binary is the parent with `e6b7467`'s `rig.rs` change alone.
 
 The hero's own 32 clips through `clean` (sums over the clips, `motion
 check`): slide 413.7 -> 47.5 cm, frames with both feet off the floor 946 ->
