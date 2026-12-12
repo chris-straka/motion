@@ -93,23 +93,40 @@ sampling. Iterations and what was dropped: [archive/log.md](archive/log.md).
 
 The game's shared clip library (31 clips) put on 17 of the cast's rigs with
 `animate --clean`, before and after the 2026-12-11 changes (the in-place
-cycle ride, the lock through a heel-to-ball roll, and the IK's natural bend
-side, [contact.md](contact.md)). Six rigs were looked at while the changes
-were made (tune); eleven were only ever scored (held-out). Median of the
-rigs; in brackets, rigs better / worse.
+cycle ride, the lock through a heel-to-ball roll, the IK's natural bend
+side, [contact.md](contact.md), and the clavicles left at their own rest
+slope, [adapters.md](adapters.md)). Six rigs were looked at while the
+changes were made (tune); eleven were only ever scored (held-out). A
+twelfth held-out rig, a 13-thousand-vertex body that takes over half an
+hour a run, was scored without the clavicle change only; there it moved with the rest
+(sliding frames and slide better on 12 of 12). Median of the rigs; in
+brackets, rigs better / worse.
 
 | measure (sum or share over the 31 clips) | tune (6)           | held-out (11)        |
 | ---------------------------------------- | ------------------ | -------------------- |
 | frames in a sliding plant %              | 9.1 -> 3.0 (6/0)   | 11.2 -> 5.3 (11/0)   |
 | slide cm                                 | 79.8 -> 45.7 (6/0) | 110.7 -> 76.0 (11/0) |
-| frames past a joint limit %              | 24.6 -> 23.7 (6/0) | 24.4 -> 23.3 (11/0)  |
-| back-and-forth mm                        | 24.8 -> 21.3 (5/1) | 21.1 -> 19.4 (10/0)  |
-| frames with a limb in the body %         | 12.6 -> 12.8 (1/4) | 15.3 -> 14.8 (2/7)   |
+| frames past a joint limit %              | 24.6 -> 23.2 (6/0) | 24.4 -> 23.3 (10/1)  |
+| back-and-forth mm                        | 24.8 -> 16.7 (4/2) | 21.1 -> 16.7 (9/2)   |
+| frames with a limb in the body %         | 12.6 -> 8.3 (6/0)  | 15.3 -> 15.3 (4/6)   |
+| deepest in the body cm                   | 12.4 -> 12.3 (5/1) | 12.7 -> 14.1 (5/6)   |
 | the four in-place cycles: sliding %      | 51.6 -> 11.5 (6/0) | 49.2 -> 11.5 (11/0)  |
 | the four in-place cycles: slide cm       | 38.5 -> 9.4 (6/0)  | 35.5 -> 8.4 (11/0)   |
 
 Floating and under-floor frames did not change (2.7% and 3.6%; 0). The
-limb-in-body changes are within 7 frames of 1,462 on every rig, either way.
+feet's rows are the `clean` changes and are the same with or without the
+clavicle change. The limb-in-body rows are the clavicle change, and they
+did not carry to the held-out rigs: before it the changes were within 7
+frames of 1,462 on every rig; with it the six tune rigs all gain (12.8 ->
+8.3%) and the held-out split, four of them losing 2 to 10 points (one 5.7
+-> 15.3%). The losses are in the library's 17 clips that were made on
+other skeletons, which hold the
+clavicles a steady 17-47 deg off the library skeleton's rest, on broad
+bodies whose hands are in the torso on every frame before the contact pass,
+where the pass stops at its 12 cm wrist limit (one rig's heavy idle: 9 ->
+61 of 72 frames). Tried and dropped: taking that steady offset out of the
+library first. On six rigs limb-in-body rose on all six (12.9 -> 23.0%,
+15.3 -> 19.8%, 6.8 -> 14.0%).
 What is left on the cycles is the jog. After the pass its stance feet move
 at one speed to the frame, but `motion check` takes the belt as the median
 speed of every frame a foot is under 5 cm, and on a jog only about 5 of
@@ -118,11 +135,15 @@ those 9 frames are stance: its belt reads 8-10% slower than the stance
 frame scores a constant 1.05 cm of drift. The measure was not changed.
 
     python3 tools/bench/cast_bench.py run --rigs RIGS.tsv --clips LIB.glb \
-        --out OLD --configs clean --bin <motionforge at 46349e6>
+        --out OLD --configs clean --bin <motionforge before e6b7467 (*)>
     python3 tools/bench/cast_bench.py run --rigs RIGS.tsv --clips LIB.glb \
-        --out NEW --configs clean --bin <motionforge at a6ff422>
+        --out NEW --configs clean --bin <motionforge with the clavicle change>
     python3 tools/bench/cast_bench.py compare OLD NEW
     python3 tools/bench/cast_bench.py compare OLD NEW --clips walk,jog,run,sf_walk
+
+(\*) `e6b7467` is all of the 2026-12-11 `clean`, IK and giant changes in one
+commit. Its parent cannot read a clip library that has no skin, so the
+old binary is the parent with `e6b7467`'s `rig.rs` change alone.
 
 The hero's own 32 clips through `clean` (sums over the clips, `motion
 check`): slide 413.7 -> 47.5 cm, frames with both feet off the floor 946 ->

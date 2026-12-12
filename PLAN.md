@@ -131,43 +131,55 @@ The review below is the 2026-11-18 wording; every item in it except motion-5
 and the round-trip gate of motion-10 landed on 2026-11-19
 (`docs/archive/log.md`). This section is what holds today.
 
-**What the game plays.** 48 rigs on the standard humanoid (counted from each
-rig file's skin joints): 41 have 56 joints, five fingers a hand (30 finger
-joints) and 4 twist helpers; 6 have 26 joints and no finger bones; 1 has 22.
-None has the three-segment hand. 33 creatures have their own skeletons. One
-character (the hero) carries its own 32 clips; every other humanoid plays the
-shared 31-clip library, copied onto it at run time by joint name (world
-rotations, no foot pin, no contact pass). The sword hand is closed at run time
-by the game from its own grip data, not by the clips.
+**What the game plays.** 81 rig files on the game's main branch today
+(counted from each file's skin joints): 45 on the standard humanoid and 36
+creatures with their own skeletons. Of the 45, 34 have five fingers a hand
+(30 finger joints; 56 joints, one rig 58) and 11 have no finger joints at
+all (26 joints, one rig 22): on those the hand is one bone, and the game's
+fist does nothing. None has the three-segment hand. Every one of the 45 has
+upper-arm and thigh twist helpers and no forearm helper. One character (the
+hero) carries its own 32 clips; every other humanoid plays the shared
+31-clip library, copied onto it at run time by joint name (world rotations,
+clavicles left at their own rest, no foot pin, no contact pass). The sword
+hand is closed at run time by the game from its own grip data, not by the
+clips.
+
+A check of the same 45 rigs by another tool the same day (not part of this
+repo) found, besides the 11 hands that cannot close: twist-helper weights
+on one side only on 16 rigs, and left and right limb bones 9-23% apart in
+length on 3. Those are faults of the rigs, not of the clips; nothing here
+corrects them, and the IK solves each limb with its own lengths.
 
 **Verdict per item.**
 
-| item                                       | state                                             | does it apply to today's rigs?                                                                                                                                                                                                                                            |
-| ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| motion-1 skin grip measure                 | landed 2026-11-19 (`153822d`)                     | The measure stands. Its case does not: no rig has the three-segment hand, and the game closes the hand itself, so a clip's grip score reads the clip's relaxed fingers (the hero's clips: 0.07-0.18, curl 3-6 deg), not what is on screen. Not a failure to fix in clips. |
-| motion-2 two red tests                     | landed (`6d1d261`), nothing loosened              | Done. CI on main is green (run 48501900326 on `d0740bc`); the one red run before it (48479156413) was a package mirror failing in the Blender job.                                                                                                                        |
-| motion-3 guarded gate                      | landed (`015c9de`)                                | Applies as is.                                                                                                                                                                                                                                                            |
-| motion-4 three-segment hand on the hilt    | landed (`b296634`)                                | Obsolete for the cast: no such rig is played. Kept in the code for any rig that has one.                                                                                                                                                                                  |
-| motion-5 new copies into the game          | done 2026-12-11 on a game branch, not on its main | Applies, changed: the two rigs it names are gone. The hero's 32 clips and the shared library went through today's `clean`; the owner judges the film. Numbers below.                                                                                                      |
-| motion-6 forearm roll                      | landed (`335da4b`), 80 deg                        | Applies to the 7 rigs without twist helpers; the other 41 have them.                                                                                                                                                                                                      |
-| motion-7 giant pass                        | landed (`42f6a74`)                                | Applies. Checked on the hero's clips at k=4 (below); one defect fixed (an in-place walk slid 45.8 cm under the default timing).                                                                                                                                           |
-| motion-8 pro bench held-out                | landed (`b2270cd`, `3cf2c1e`)                     | Applies as is. The cast bench (`tools/bench/cast_bench.py`) is the same idea on the game's own rigs.                                                                                                                                                                      |
-| motion-9 creatures that aren't four-legged | landed (`8add1aa`)                                | Applies (33 creature skeletons). Not looked at here.                                                                                                                                                                                                                      |
-| motion-10 video in, scored clip out        | intake built, round-trip gate open                | Applies, and it is where today's worst clips came from: the hero's ten video-made clips were put on with `animate --no-pin --no-contact` and slid 36-51 cm on the attacks. Through `clean` they slide 0. The route should end in `animate` and `clean`.                   |
-| motion-11 video-model terms                | landed (`fe72a84`)                                | Applies as is.                                                                                                                                                                                                                                                            |
-| motion-12 code health                      | landed (`ee69089`)                                | Applies as is.                                                                                                                                                                                                                                                            |
-| motion-13 docs that agree                  | landed (`8413c42`, `f146ea6`)                     | This section replaces the stale parts of the review.                                                                                                                                                                                                                      |
+| item                                       | state                                             | does it apply to today's rigs?                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| motion-1 skin grip measure                 | landed 2026-11-19 (`153822d`)                     | The measure stands. Its case does not: no rig has the three-segment hand, and the game closes the hand itself, so a clip's grip score reads the clip's relaxed fingers (the hero's clips: 0.07-0.18, curl 3-6 deg), not what is on screen. Not a failure to fix in clips. The 11 rigs with no finger joints cannot grip whatever the clip does: that needs finger joints in the rig. |
+| motion-2 two red tests                     | landed (`6d1d261`), nothing loosened              | Done. CI on main is green (run 48501900326 on `d0740bc`, and on `e6b7467` with the 2026-12-11 changes); the one red run before it (48479156413) was a package mirror failing in the Blender job.                                                                                                                                                                                     |
+| motion-3 guarded gate                      | landed (`015c9de`)                                | Applies as is.                                                                                                                                                                                                                                                                                                                                                                       |
+| motion-4 three-segment hand on the hilt    | landed (`b296634`)                                | Obsolete for the cast: no such rig is played (a hand has five fingers or no finger joints). Kept in the code for any rig that has one.                                                                                                                                                                                                                                               |
+| motion-5 new copies into the game          | done 2026-12-11 on a game branch, not on its main | Applies, changed: the two rigs it names are gone. The hero's 32 clips and the shared library went through today's `clean`; the owner judges the film. Numbers below.                                                                                                                                                                                                                 |
+| motion-6 forearm roll                      | landed (`335da4b`), 80 deg                        | Applies to all 45 humanoids: none has a forearm twist helper.                                                                                                                                                                                                                                                                                                                        |
+| motion-7 giant pass                        | landed (`42f6a74`)                                | Applies. Checked on the hero's clips at k=4 (below); one defect fixed (an in-place walk slid 45.8 cm under the default timing).                                                                                                                                                                                                                                                      |
+| motion-8 pro bench held-out                | landed (`b2270cd`, `3cf2c1e`)                     | Applies as is. The cast bench (`tools/bench/cast_bench.py`) is the same idea on the game's own rigs.                                                                                                                                                                                                                                                                                 |
+| motion-9 creatures that aren't four-legged | landed (`8add1aa`)                                | Applies (36 creature skeletons). Not looked at here.                                                                                                                                                                                                                                                                                                                                 |
+| motion-10 video in, scored clip out        | intake built, round-trip gate open                | Applies, and it is where today's worst clips came from: the hero's ten video-made clips were put on with `animate --no-pin --no-contact` and slid 36-51 cm on the attacks. Through `clean` they slide 0. The route should end in `animate` and `clean`.                                                                                                                              |
+| motion-11 video-model terms                | landed (`fe72a84`)                                | Applies as is.                                                                                                                                                                                                                                                                                                                                                                       |
+| motion-12 code health                      | landed (`ee69089`)                                | Applies as is.                                                                                                                                                                                                                                                                                                                                                                       |
+| motion-13 docs that agree                  | landed (`8413c42`, `f146ea6`)                     | This section replaces the stale parts of the review.                                                                                                                                                                                                                                                                                                                                 |
 
 **What fails on today's rigs, measured** (`tools/bench/cast_bench.py`, the
 library's 31 clips on 17 cast rigs: 6 tune, 11 held-out; median of rigs, tune
-/ held-out; `docs/clean.md` has the commands):
+/ held-out; `docs/clean.md` has the commands; 15 of the bench's 18 rig files
+are the ones on the game's main today, 3 are other versions of the same
+characters):
 
 | how the clips get onto the rig        | sliding-plant frames % | floating frames % | deepest sink cm | limb in body % |
 | ------------------------------------- | ---------------------- | ----------------- | --------------- | -------------- |
 | plain copy (what the game does today) | 27.1 / 27.1            | 49.7 / 51.1       | 38.0 / 40.5     | 69.2 / 66.9    |
 | `animate`                             | 26.9 / 26.5            | 49.7 / 51.1       | 38.0 / 40.5     | 12.3 / 14.6    |
 | `animate --clean`, before 2026-12-11  | 9.1 / 11.2             | 2.7 / 3.6         | 0 / 0           | 12.6 / 15.3    |
-| `animate --clean`, now                | 3.0 / 5.3              | 2.7 / 3.6         | 0 / 0           | 12.8 / 14.8    |
+| `animate --clean`, now                | 3.0 / 5.3              | 2.7 / 3.6         | 0 / 0           | 8.3 / 15.3     |
 
 Half the library's frames float and its deaths and dodges sink to the knee,
 on every rig: the library itself carries height offsets. Under the plain
@@ -189,6 +201,18 @@ the tuning rigs, `docs/clean.md`):
 - A clip library (no skin) is a clip source for `animate`, `motion check`
   and `clean`.
 - Giant pass: an in-place cycle takes the plain slow-down.
+- `animate` leaves the clavicles at their own rest slope, as the game's
+  run-time copy already does (found by a rig check of the cast the same
+  day). Turned to the source's slope, the 14 library clips that never move
+  a clavicle held both shoulders low for their whole length: a median 4.8
+  cm on the tune rigs and 2.4 cm on the held-out (7.7 cm at worst, at 1.75
+  m), now 0.1 cm. Pictures in game light agree (slumped against level). Its
+  cost: limb-in-body frames fall on all six tune rigs (12.8 -> 8.3%) but
+  rise on 6 of 11 held-out (median 14.8 -> 15.3%, one rig 5.7 -> 15.3%).
+  The losses are in the 17 library clips made on other skeletons (clavicles
+  a steady 17-47 deg off the library skeleton's rest) on broad bodies, where
+  the contact pass stops at its 12 cm wrist limit. Taking that offset out of
+  the library made it worse on six of six rigs tried (`docs/clean.md`).
 
 **motion-5, on the game branch.** The hero's 32 clips (`motion check`, sums
 over the clips, old -> new): slide 413.7 -> 47.5 cm, frames with both feet
@@ -226,6 +250,18 @@ foot paths are the same.
 4. `clean --contact` on the hero (limb-in-body 682 -> 55 frames,
    back-and-forth 5.04 -> 7.09 mm): take it or not, by eye.
 5. `clean` writes clips at 30 a second; the hero's were keyed at 24.
+6. Clavicles at their own rest slope: level shoulders on every rig, against
+   more frames with a hand in the torso on some broad bodies in the 17
+   clips made on other skeletons (above). By eye, in game light; going
+   back is one early return in `animate.rs` (`rest_alignment`).
+7. The hero's own file holds a shoulder a steady 2-5 cm off its rest in 14
+   of its 32 clips (the clips made for other characters and the ten made
+   from video; one hit clip 3.3 cm low on both sides throughout). `clean`
+   does not touch clavicles. Poses, or what is left of the fault in 6?
+8. `motion check` has no shoulder measure (joint height in the chest's
+   frame against rest, steady over a clip). Adding one adds a gate.
+9. The 11 rigs with no finger joints cannot close a hand. Finger joints
+   are a rig matter (the rig route), not a clip one.
 
 ### Works today?
 
