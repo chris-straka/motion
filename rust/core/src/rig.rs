@@ -123,8 +123,14 @@ impl Rig {
         self.names.iter().position(|n| n == name)
     }
 
-    /// Every joint of every skin, deduplicated, in first-seen order.
+    /// Every joint of every skin, deduplicated, in first-seen order. A file
+    /// with no skin at all (a clip library: `clip-lib` keeps the skeleton and
+    /// the clips and drops the skins) has every node, parent first, so its
+    /// bones are still found by name.
     pub fn joints(&self) -> Vec<usize> {
+        if self.skins.is_empty() {
+            return self.order.clone();
+        }
         let mut out = Vec::new();
         for skin in &self.skins {
             for &j in skin {
@@ -294,6 +300,52 @@ impl Animation {
         locals
     }
 
+    /// A loop that holds its first pose: the last key repeats the first
+    /// on every channel (the loop closes) and so does the second, all at
+    /// one time. The pose then stands still for that long every time
+    /// round. Drop the first key and move the rest up; returns the time
+    /// taken out (0 when the clip is not such a loop).
+    pub fn drop_loop_hold(&mut self) -> f64 {
+        const SAME: f64 = 1e-6;
+        let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| (x - y).abs() <= SAME);
+        let mut hold: Option<f64> = None;
+        let mut moves = false;
+        for ch in &self.channels {
+            let n = ch.times.len();
+            if n < 2 {
+                continue;
+            }
+            moves |= ch.values.iter().any(|v| !same(v, &ch.values[0]));
+            if n < 3
+                || ch.times[0].abs() > SAME
+                || !same(&ch.values[0], &ch.values[1])
+                || !same(&ch.values[0], &ch.values[n - 1])
+            {
+                return 0.0;
+            }
+            match hold {
+                Some(h) if (h - ch.times[1]).abs() > SAME => return 0.0,
+                _ => hold = Some(ch.times[1]),
+            }
+        }
+        // A clip that never moves is a pose, not a loop with a hitch.
+        let Some(h) = hold.filter(|h| moves && *h > SAME) else {
+            return 0.0;
+        };
+        for ch in &mut self.channels {
+            if ch.times.len() < 2 {
+                continue;
+            }
+            ch.times.remove(0);
+            ch.values.remove(0);
+            for t in &mut ch.times {
+                *t -= h;
+            }
+        }
+        self.duration -= h;
+        h
+    }
+
     pub fn animated_nodes(&self) -> Vec<usize> {
         let mut out: Vec<usize> = self.channels.iter().map(|c| c.node).collect();
         out.sort_unstable();
@@ -325,4 +377,95 @@ fn sample_channel(ch: &Channel, t: f64) -> Vec<f64> {
         return vec![q.x, q.y, q.z, q.w];
     }
     a.iter().zip(b).map(|(x, y)| x + (y - x) * u).collect()
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+
+    fn channel(node: usize, path: &str, keys: &[(f64, Vec<f64>)]) -> Channel {
+        Channel {
+            node,
+            path: path.to_string(),
+            times: keys.iter().map(|k| k.0).collect(),
+            values: keys.iter().map(|k| k.1.clone()).collect(),
+            interp: "LINEAR".to_string(),
+        }
+    }
+
+    fn clip(channels: Vec<Channel>) -> Animation {
+        let duration = channels
+            .iter()
+            .filter_map(|c| c.times.last().copied())
+            .fold(0.0, f64::max);
+        Animation {
+            name: "walk".to_string(),
+            duration,
+            channels,
+        }
+    }
+
+    /// A loop keyed at 24 a second whose second key repeats the first (and
+    /// whose last closes the loop): the first key goes, the rest move up
+    /// one key, and the loop is one key shorter.
+    #[test]
+    fn a_loop_that_holds_its_first_pose_loses_the_hold() {
+        let dt = 1.0 / 24.0;
+        let x = |v: f64| vec![v, 0.0, 0.0];
+        let keys = |vals: &[f64]| -> Vec<(f64, Vec<f64>)> {
+            vals.iter()
+                .enumerate()
+                .map(|(i, v)| (i as f64 * dt, x(*v)))
+                .collect()
+        };
+        let mut a = clip(vec![
+            channel(0, "translation", &keys(&[0.0, 0.0, 1.0, 2.0, 1.0, 0.0])),
+            channel(1, "translation", &keys(&[5.0, 5.0, 6.0, 7.0, 6.0, 5.0])),
+            // A channel with one key is a constant: it stays.
+            channel(2, "scale", &[(0.0, x(1.0))]),
+        ]);
+        let h = a.drop_loop_hold();
+        assert!((h - dt).abs() < 1e-12, "{h}");
+        assert!((a.duration - 4.0 * dt).abs() < 1e-12, "{}", a.duration);
+        assert_eq!(a.channels[0].times.len(), 5);
+        assert_eq!(a.channels[0].times[0], 0.0);
+        assert_eq!(a.channels[0].values[1], x(1.0));
+        assert_eq!(a.channels[1].values[0], x(5.0));
+        assert_eq!(a.channels[2].times.len(), 1);
+        // Once is enough: nothing is held now.
+        assert_eq!(a.drop_loop_hold(), 0.0);
+    }
+
+    /// Left alone: a clip that does not close (a one-shot keeps its
+    /// timing), a loop with only one channel held, and a held pose that
+    /// never moves.
+    #[test]
+    fn only_a_closed_loop_held_on_every_channel_is_touched() {
+        let dt = 1.0 / 24.0;
+        let x = |v: f64| vec![v, 0.0, 0.0];
+        let keys = |vals: &[f64]| -> Vec<(f64, Vec<f64>)> {
+            vals.iter()
+                .enumerate()
+                .map(|(i, v)| (i as f64 * dt, x(*v)))
+                .collect()
+        };
+        let mut one_shot = clip(vec![channel(
+            0,
+            "translation",
+            &keys(&[0.0, 0.0, 1.0, 2.0]),
+        )]);
+        assert_eq!(one_shot.drop_loop_hold(), 0.0);
+        assert_eq!(one_shot.channels[0].times.len(), 4);
+        let mut half = clip(vec![
+            channel(0, "translation", &keys(&[0.0, 0.0, 1.0, 0.0])),
+            channel(1, "translation", &keys(&[0.0, 1.0, 2.0, 0.0])),
+        ]);
+        assert_eq!(half.drop_loop_hold(), 0.0);
+        let mut pose = clip(vec![channel(
+            0,
+            "translation",
+            &keys(&[3.0, 3.0, 3.0, 3.0]),
+        )]);
+        assert_eq!(pose.drop_loop_hold(), 0.0);
+    }
 }

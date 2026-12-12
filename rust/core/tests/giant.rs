@@ -413,3 +413,74 @@ fn giant_is_byte_deterministic_and_rejects_invalid_scale() {
         );
     }
 }
+
+/// The fixture walk keyed on the spot: the hips' travel taken out, so it
+/// is the in-place cycle a game plays under a moving character.
+fn in_place_walk_doc() -> Document {
+    let doc = grounded_walk_doc();
+    let rig = Rig::from_doc(&doc).unwrap();
+    let map = map_rig(&rig);
+    let hips = map.node_of("DEF-spine").unwrap();
+    let anims = Animation::load_all(&doc).unwrap();
+    let idx = anims.iter().position(|a| a.name == "walk").unwrap();
+    let (times, mut frames) = sample(&rig, &anims[idx], Some(30.0));
+    let first = frames[0][hips].unwrap().t;
+    let last = frames.last().unwrap()[hips].unwrap().t;
+    let n = frames.len();
+    for (f, fr) in frames.iter_mut().enumerate() {
+        let u = f as f64 / (n - 1) as f64;
+        let mut t = fr[hips].unwrap();
+        t.t.x -= (last.x - first.x) * u;
+        t.t.z -= (last.z - first.z) * u;
+        fr[hips] = Some(t);
+    }
+    let mut out = doc.clone();
+    let nodes = anims[idx].animated_nodes();
+    let json =
+        motion_core::stylize_body::encode_clip(&mut out, &rig, "walk", &times, &nodes, &frames);
+    out.array_mut("animations")[idx] = json;
+    out.compact();
+    Document::parse(&out.to_bytes().unwrap()).unwrap()
+}
+
+/// A giant that walks forever: an in-place walk has no hit to wind up to,
+/// so at k=4 with the default anticipation, settle and hit-stop it is the
+/// plain sqrt(k) slow-down, byte for byte: no plant slides, none is lost,
+/// and the clip carries no hit events.
+#[test]
+fn an_in_place_walk_gets_the_plain_slow_down_and_keeps_its_plants() {
+    let doc = in_place_walk_doc();
+    let score = |d: &Document| {
+        let (_, clips) = check_doc(d, &ContactOptions::default(), &[], &[], Some(30.0)).unwrap();
+        clips.into_iter().find(|c| c.name == "walk").unwrap()
+    };
+    let before = score(&doc);
+    assert!(before.feet.belt_mps > 0.3, "{:?}", before.feet);
+    assert_eq!(before.feet.skating_plants, 0, "{:?}", before.feet);
+
+    let (giant, _) = giant_glb(&doc, &GiantOptions::default(), &[], None).unwrap();
+    let plain = GiantOptions {
+        anticipation: 0.0,
+        settle: 0.0,
+        hit_stop_s: 0.0,
+        cancel_window_s: 0.0,
+        ..GiantOptions::default()
+    };
+    let (slow, _) = giant_glb(&doc, &plain, &[], None).unwrap();
+    assert_eq!(giant.to_bytes().unwrap(), slow.to_bytes().unwrap());
+
+    let giant = Document::parse(&giant.to_bytes().unwrap()).unwrap();
+    let after = score(&giant);
+    assert_eq!(after.feet.skating_plants, 0, "{:?}", after.feet);
+    assert_eq!(after.feet.plants, before.feet.plants, "{:?}", after.feet);
+    let extras = giant.array("animations")[0]
+        .get("extras")
+        .and_then(|e| e.get("motionforge_giant"))
+        .expect("giant extras");
+    let events = extras
+        .get("events")
+        .and_then(motion_core::json::Json::as_arr)
+        .map(|e| e.len())
+        .unwrap_or(0);
+    assert_eq!(events, 0, "{extras:?}");
+}

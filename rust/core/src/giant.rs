@@ -387,6 +387,45 @@ fn lowest_point(leg: &LegInfo, world: &[crate::glb::Affine]) -> (usize, f64) {
         )
 }
 
+/// An in-place cycle (a walk or a jog keyed on the spot): `motion check`'s
+/// treadmill reads a belt under its feet.
+fn in_place_cycle(
+    rig: &Rig,
+    map: &Mapping,
+    hips: usize,
+    height: f64,
+    times: &[f64],
+    frames: &[Vec<Option<Trs>>],
+) -> bool {
+    let legs = leg_infos(rig, map);
+    let n = frames.len();
+    if n < 3 || legs.is_empty() {
+        return false;
+    }
+    let k = height / REF_HEIGHT;
+    let dt = ((times[n - 1] - times[0]) / (n - 1) as f64).max(1e-9);
+    let world: Vec<_> = frames.iter().map(|f| rig.world(f)).collect();
+    let belt = motioncheck::treadmill(
+        &legs
+            .iter()
+            .map(|l| {
+                (0..n)
+                    .map(|f| {
+                        l.points
+                            .iter()
+                            .map(|&(nd, y)| (world[f][nd].t, world[f][nd].t.y - y))
+                            .collect()
+                    })
+                    .collect()
+            })
+            .collect::<Vec<_>>(),
+        &(0..n).map(|f| world[f][hips].t).collect::<Vec<_>>(),
+        dt,
+        k,
+    );
+    belt.length() > 0.0
+}
+
 /// Per leg, which source frames were planted under `motioncheck`'s thresholds.
 fn source_planted_masks(
     rig: &Rig,
@@ -935,9 +974,18 @@ pub fn giant_glb(
     let mut orig_travels: Vec<f64> = Vec::with_capacity(orig_anims.len());
     let mut orig_src_times: Vec<Vec<f64>> = Vec::with_capacity(orig_anims.len());
     let mut orig_src_planted: Vec<Vec<Vec<bool>>> = Vec::with_capacity(orig_anims.len());
+    let mut orig_cycle: Vec<bool> = Vec::with_capacity(orig_anims.len());
     for anim in &orig_anims {
         let (times, frames) = motioncheck::sample(&orig_rig, anim, Some(DEFAULT_FPS));
         orig_travels.push(horizontal_travel(&orig_rig, &frames, orig_hips));
+        orig_cycle.push(in_place_cycle(
+            &orig_rig,
+            &orig_map,
+            orig_hips,
+            orig_height,
+            &times,
+            &frames,
+        ));
         orig_src_planted.push(source_planted_masks(
             &orig_rig,
             &orig_map,
@@ -985,6 +1033,18 @@ pub fn giant_glb(
             None => anim.name.clone(),
         };
 
+        // An in-place cycle has no one hit to wind up to and settle from:
+        // warped, its stance feet change speed on the belt through the
+        // cycle and no playback rate keeps them still. It gets the plain
+        // sqrt(k) slow-down and no hit events.
+        let cycle_opts = GiantOptions {
+            anticipation: 0.0,
+            settle: 0.0,
+            hit_stop_s: 0.0,
+            cancel_window_s: 0.0,
+            ..opts.clone()
+        };
+        let opts = if orig_cycle[ai] { &cycle_opts } else { opts };
         let (src_hit, is_strike) = detect_peak_time(&rig, &map, hips, height, anim);
         let warp = TimeWarp::new(source_duration_s, src_hit, opts);
         let output_duration_s = warp.out_duration;
@@ -1036,6 +1096,7 @@ pub fn giant_glb(
             let clean_opts = CleanOptions {
                 ground: !effective_pin_pelvis,
                 lock: true,
+                hold: false,
                 contact: None,
             };
             for _ in 0..2 {

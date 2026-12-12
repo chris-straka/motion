@@ -71,7 +71,7 @@ attack flags:\n\
 \n\
 clean flags:\n\
   --input <rigged glb> --output <glb>  --clip <name> (repeatable; default all)\n\
-  --suffix <s> (keep originals, add <name><s>)  --no-ground  --no-lock  --contact (arms out of the body)\n\
+  --suffix <s> (keep originals, add <name><s>)  --no-ground  --no-lock  --keep-hold  --contact (arms out of the body)\n\
   --weapon R|L|none  --weapon-clips <a,b>  --report <json>\n\
 \n\
 giant flags:\n\
@@ -258,6 +258,7 @@ fn is_bool_flag(key: &str) -> bool {
             | "pin-pelvis"
             | "no-ground"
             | "no-lock"
+            | "keep-hold"
             | "contact"
             | "clean"
             | "only"

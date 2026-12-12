@@ -171,3 +171,178 @@ fn a_sliding_plant_is_locked() {
     assert_eq!(c.feet.skating_plants, 0, "{:?}", c.feet);
     assert!(c.feet.worst_plant_m < 1e-6, "{:?}", c.feet);
 }
+
+/// An in-place walk: each foot stands 14 of 24 frames on a belt moving
+/// `belt` m/s under the body and swings the other 10, with every stance
+/// foot wandering `wobble(f)` metres along the belt on top (what a clip
+/// keyed in place carries when the pelvis' speeding up and slowing down
+/// within a step was pinned out of it). The last frame repeats the first.
+fn in_place_walk(
+    s: &Subject,
+    belt: f64,
+    wobble: impl Fn(usize) -> f64,
+) -> (Vec<Vec<Option<Trs>>>, Vec<f64>) {
+    let rig = &s.rig;
+    let (p, stance) = (24usize, 14usize);
+    let n = p + 1;
+    let dt = 1.0 / 30.0;
+    let hips = rig.find("DEF-spine").unwrap();
+    let leg_len =
+        rig.head(rig.find("DEF-thigh.L").unwrap()).y - rig.head(rig.find("DEF-foot.L").unwrap()).y;
+    let mut frames = still(rig, n);
+    let stride = belt * stance as f64 * dt;
+    for (f, fr) in frames.iter_mut().enumerate() {
+        // The hips come down so both legs reach their stride.
+        let mut t = rig.rest[hips];
+        t.t = t.t + Vec3::new(0.0, -0.1 * leg_len, 0.0);
+        fr[hips] = Some(t);
+        for (side, phase) in [("L", 0usize), ("R", p / 2)] {
+            let get = |b: &str| rig.find(&format!("DEF-{b}.{side}")).unwrap();
+            let (th, sh, ft) = (get("thigh"), get("shin"), get("foot"));
+            let g = (f + phase) % p;
+            let (z, y) = if g < stance {
+                (stride / 2.0 - belt * g as f64 * dt + wobble(f % p), 0.0)
+            } else {
+                let u = (g - stance) as f64 / (p - stance) as f64;
+                (
+                    -stride / 2.0 + stride * u,
+                    0.1 * s.k * (std::f64::consts::PI * u).sin(),
+                )
+            };
+            solve_arm(rig, fr, th, sh, ft, rig.head(ft) + Vec3::new(0.0, y, z));
+        }
+    }
+    (frames, (0..n).map(|f| f as f64 * dt).collect())
+}
+
+fn clean_at(
+    s: &Subject,
+    frames: &mut [Vec<Option<Trs>>],
+    t: &[f64],
+) -> motion_core::clean::CleanReport {
+    clean_clip(
+        &s.rig,
+        &s.map,
+        s.body.as_ref(),
+        s.height,
+        frames,
+        t,
+        "walk",
+        &CleanOptions::default(),
+    )
+}
+
+/// The in-place walk's stance feet wander 2 cm back and forth on the belt
+/// twice a cycle: no playback speed stops them sliding. After the pass
+/// the body rides over them: no plant slides, the belt is the one the
+/// walk was built on, the hips took about the wander and no more, and the
+/// loop still closes.
+#[test]
+fn an_in_place_walk_rides_over_its_planted_feet() {
+    let s = subject();
+    let belt = 1.2 * s.k;
+    let amp = 0.02 * s.k;
+    let wobble = |f: usize| amp * (std::f64::consts::TAU * 2.0 * f as f64 / 24.0).sin();
+    let (mut frames, t) = in_place_walk(&s, belt, wobble);
+    let n = frames.len();
+    let before = score(&s, "walk", &t, &frames, false);
+    assert!(
+        (before.feet.belt_mps - 1.2).abs() < 0.1,
+        "{:?}",
+        before.feet
+    );
+    assert!(before.feet.skating_plants >= 2, "{:?}", before.feet);
+    assert!(before.feet.skate_m > 0.08 * s.k, "{:?}", before.feet);
+
+    let rep = clean_at(&s, &mut frames, &t);
+    assert!((rep.belt_mps - 1.2).abs() < 0.02, "{rep:?}");
+    assert!(
+        rep.ride_max_m > 0.5 * amp && rep.ride_max_m < 1.5 * amp,
+        "{rep:?}"
+    );
+    let after = score(&s, "walk", &t, &frames, false);
+    assert_eq!(after.feet.skating_plants, 0, "{:?}", after.feet);
+    // What the smoothed ride leaves is under the lock's own threshold
+    // (2.5 cm): the worst plant's whole path is about a centimetre.
+    assert!(after.feet.worst_plant_m < 0.015 * s.k, "{:?}", after.feet);
+    assert!((after.feet.belt_mps - 1.2).abs() < 0.02, "{:?}", after.feet);
+    assert_eq!(after.feet.sink_frames + after.feet.float_frames, 0);
+    // The loop closes: the frame that repeats the first still does.
+    let (a, b) = (s.rig.world(&frames[0]), s.rig.world(&frames[n - 1]));
+    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+        assert!(
+            (x.t - y.t).length() < 1e-6,
+            "{} moved {} m between the first frame and its repeat",
+            s.rig.names[i],
+            (x.t - y.t).length()
+        );
+    }
+}
+
+/// A walk whose stance feet already stand still on the belt is left as it
+/// is: the pass does not invent a ride.
+#[test]
+fn a_clean_in_place_walk_is_left_alone() {
+    let s = subject();
+    let (before, t) = in_place_walk(&s, 1.2 * s.k, |_| 0.0);
+    let mut frames = before.clone();
+    let rep = clean_at(&s, &mut frames, &t);
+    assert!(rep.ride_max_m < 1e-4 * s.k, "{rep:?}");
+    assert_eq!(rep.plants_locked, 0, "{rep:?}");
+    let hips = s.rig.find("DEF-spine").unwrap();
+    for f in 0..frames.len() {
+        let d = s.rig.world(&frames[f])[hips].t - s.rig.world(&before[f])[hips].t;
+        assert!(
+            d.length() < 1e-4 * s.k,
+            "frame {f}: hips moved {}",
+            d.length()
+        );
+    }
+}
+
+/// A planted foot that tilts while it slides: the ankle is the lowest
+/// point at first, then the heel lifts and the ball is. Locked, neither
+/// point moves on any frame it is the one that is down, the frame where
+/// the ball takes over included (1.6-1.9 cm leaked there before).
+#[test]
+fn a_plant_that_rolls_from_heel_to_ball_is_locked_through_the_roll() {
+    let s = subject();
+    let rig = &s.rig;
+    let n = 20;
+    let mut frames = still(rig, n);
+    let (th, sh, ft) = (
+        rig.find("DEF-thigh.L").unwrap(),
+        rig.find("DEF-shin.L").unwrap(),
+        rig.find("DEF-foot.L").unwrap(),
+    );
+    let ankle = rig.head(ft);
+    let side = Vec3::new(1.0, 0.0, 0.0);
+    for (f, fr) in frames.iter_mut().enumerate() {
+        // The foot slides 8 cm forward over the clip; from frame 8 the
+        // heel comes up 3 cm and the foot pitches down about its ball.
+        let u = f as f64 / (n - 1) as f64;
+        let lift = if f >= 8 { 0.03 * s.k } else { 0.0 };
+        solve_arm(
+            rig,
+            fr,
+            th,
+            sh,
+            ft,
+            ankle + Vec3::new(0.0, lift, 0.08 * s.k * u),
+        );
+        if f >= 8 {
+            let w = rig.world(fr);
+            let pitch = motion_core::math::Quat::from_axis_angle(side, 0.35);
+            let mut l = fr[ft].unwrap_or(rig.rest[ft]);
+            l.r = w[sh].rotation().conj().mul(pitch.mul(w[ft].rotation()));
+            fr[ft] = Some(l);
+        }
+    }
+    let before = score(&s, "idle", &times(n), &frames, false);
+    assert_eq!(before.feet.skating_plants, 1, "{:?}", before.feet);
+    let rep = clean(&s, &mut frames);
+    assert_eq!(rep.plants_locked, 1, "{rep:?}");
+    let c = score(&s, "idle", &times(n), &frames, false);
+    assert_eq!(c.feet.skating_plants, 0, "{:?}", c.feet);
+    assert!(c.feet.worst_plant_m < 1e-6, "{:?}", c.feet);
+}

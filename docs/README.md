@@ -42,6 +42,7 @@ Active design specs, contracts, benchmarks, and archived R&D logs for `motion` (
 ### Benchmarks & Measurements
 
 - [Pro Clip Benchmark](pro-bench.md) — Calibration and held-out benchmark evaluation against CC0 motion libraries (`tools/bench/pro_bench.py`).
+- Cast bench (`tools/bench/cast_bench.py`) — A game's own clip library on the rigs the game plays today, as a plain copy, with `animate` and with `animate --clean`; tune and held-out rig sets side by side (numbers in [clean.md](clean.md)).
 - [Measurements](measurements.md) — Recorded timings, error bounds, and benchmark figures with reproducing commands.
 
 ## Archived R&D / Spike Logs

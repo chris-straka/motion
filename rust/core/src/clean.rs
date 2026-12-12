@@ -22,11 +22,20 @@
 //!    that is down stays where it touched down (heel, then the ball after
 //!    a roll; `docs/motion-check.md`), the ankle moved by leg IK, eased in
 //!    and out over 3 frames. The Kovar-style footskate lock, per contact
-//!    point. Not on in-place cycles (their stance speed is the game's to
-//!    match) or plants that would need a foot moved more than 35 cm (a
-//!    fall or a drag).
+//!    point. Not on plants that would need a foot moved more than 35 cm
+//!    (a fall or a drag). An in-place cycle (a walk, a jog) first has its
+//!    body ride over the planted feet ([`belt_ride`]): the hips take the
+//!    stance foot's back-and-forth on the belt, so the feet stand still on
+//!    one belt speed and the cycle still ends where it started; the lock
+//!    then runs on that belt, round the loop.
 //! 4. **Arms out of the body** (opt-in, `--contact`). The contact pass
 //!    (`contact::fix_clip`), as `animate` runs it.
+//!
+//! 5. **A loop's held first pose.** A loop whose second key repeats the
+//!    first on every channel (and whose last key closes it) stands still
+//!    for one key every time round: the first key is dropped
+//!    (`Animation::drop_loop_hold`). A clip that does not end where it
+//!    starts keeps its timing.
 //!
 //! Thresholds are `motion check`'s, scaled by the character's height.
 //! Twist helpers are re-driven from their drivers afterwards.
@@ -58,6 +67,8 @@ pub const LOCK_MAX: f64 = 0.35;
 pub struct CleanOptions {
     pub ground: bool,
     pub lock: bool,
+    /// Drop a loop's held first key (`Animation::drop_loop_hold`).
+    pub hold: bool,
     /// The contact pass, when given.
     pub contact: Option<ContactOptions>,
 }
@@ -67,6 +78,7 @@ impl Default for CleanOptions {
         CleanOptions {
             ground: true,
             lock: true,
+            hold: true,
             // Off by default: on the game's 31 clips it took through-body
             // frames 889 -> 186 but doubled back-and-forth and added wrist
             // turns past their limits (docs/archive/log.md, 2026-11-13).
@@ -89,6 +101,13 @@ pub struct CleanReport {
     pub plants_locked: usize,
     pub lock_frames: usize,
     pub lock_max_m: f64,
+    /// A loop's held first key taken out, seconds (0 for none).
+    pub hold_dropped_s: f64,
+    /// An in-place cycle: the belt its planted feet stand still on after
+    /// the pass (m/s on a 1.75 m body; 0 for any other clip)...
+    pub belt_mps: f64,
+    /// ...and the furthest the hips moved to ride over them, metres.
+    pub ride_max_m: f64,
     pub contact: Option<ClipContact>,
 }
 
@@ -107,6 +126,19 @@ impl CleanReport {
             ("lock_frames", Json::num(self.lock_frames as f64)),
             ("lock_max_cm", cm(self.lock_max_m)),
         ];
+        if self.hold_dropped_s > 0.0 {
+            f.push((
+                "hold_dropped_ms",
+                Json::num((self.hold_dropped_s * 10000.0).round() / 10.0),
+            ));
+        }
+        if self.belt_mps > 0.0 {
+            f.push((
+                "belt_mps",
+                Json::num((self.belt_mps * 1000.0).round() / 1000.0),
+            ));
+            f.push(("ride_max_cm", cm(self.ride_max_m)));
+        }
         if let Some(c) = &self.contact {
             f.push(("contact", c.to_json()));
         }
@@ -312,9 +344,11 @@ pub fn clean_clip(
 
     // 3. Plants locked.
     if opts.lock {
-        let world: Vec<Vec<crate::glb::Affine>> = frames.iter().map(|f| rig.world(f)).collect();
-        let pos = |f: usize, node: usize| world[f][node].t;
-        let belt = motioncheck::treadmill(
+        let world_of = |frames: &[Vec<Option<Trs>>]| -> Vec<Vec<crate::glb::Affine>> {
+            frames.iter().map(|f| rig.world(f)).collect()
+        };
+        let mut world = world_of(frames);
+        let median_belt = motioncheck::treadmill(
             &legs
                 .iter()
                 .map(|l| {
@@ -322,110 +356,89 @@ pub fn clean_clip(
                         .map(|f| {
                             l.points
                                 .iter()
-                                .map(|&(nd, y)| (pos(f, nd), pos(f, nd).y - y))
+                                .map(|&(nd, y)| (world[f][nd].t, world[f][nd].t.y - y))
                                 .collect()
                         })
                         .collect()
                 })
                 .collect::<Vec<_>>(),
-            &(0..n).map(|f| pos(f, hips)).collect::<Vec<_>>(),
+            &(0..n).map(|f| world[f][hips].t).collect::<Vec<_>>(),
             dt,
             k,
         );
-        // An in-place cycle's stance speed is the game's to match, not a
-        // slide to lock (locking it to the median belt made the walk's
-        // skate worse).
-        let cycle = belt.length() > 0.0;
-        let t0 = times[0];
-        let fpos = |f: usize, node: usize| pos(f, node) - belt.scale(times[f] - t0);
+        // An in-place cycle: the body rides over its planted feet so they
+        // stand still on one belt, then what is left is locked like any
+        // plant. A cycle that cannot be read that way is left alone.
+        let ride = if median_belt.length() > 0.0 {
+            belt_ride(&legs, &world, hips, median_belt, k, dt)
+        } else {
+            None
+        };
         let mut changed = vec![false; n];
-        // Per leg: the horizontal ankle offset and its weight per frame.
-        for leg in legs.iter().filter(|_| !cycle) {
-            let low: Vec<(usize, f64)> = (0..n).map(|f| lowest(leg, &world[f])).collect();
-            let speed = |f: usize| -> f64 {
-                let node = low[f].0;
-                let (a, b) = (f.saturating_sub(1), (f + 1).min(n - 1));
-                if a == b {
-                    return 0.0;
-                }
-                flat(fpos(b, node) - fpos(a, node)).length() / ((b - a) as f64 * dt)
-            };
-            let planted: Vec<bool> = (0..n)
-                .map(|f| low[f].1 < CONTACT_HEIGHT * k && speed(f) < PLANT_SPEED * k)
-                .collect();
-            let mut offset = vec![Vec3::ZERO; n];
-            let mut weight = vec![0.0f64; n];
-            let mut f = 0;
-            while f < n {
-                if !planted[f] {
-                    f += 1;
-                    continue;
-                }
-                let a = f;
-                while f < n && planted[f] {
-                    f += 1;
-                }
-                let b = f;
-                if b - a < 2 {
-                    continue;
-                }
-                let slide: f64 = (a..b - 1)
-                    .map(|g| flat(fpos(g + 1, low[g].0) - fpos(g, low[g].0)).length())
-                    .sum();
-                if slide <= SKATE_DISTANCE * k {
-                    continue;
-                }
-                // Each contact point stays where it was when it became the
-                // point that is down (where the lock had put it, so the
-                // offset carries on across a heel-to-ball roll).
-                let mut plant_off = vec![Vec3::ZERO; b - a];
-                let mut anchor = Vec3::ZERO;
-                let mut cur = usize::MAX;
-                for g in a..b {
-                    let node = low[g].0;
-                    if node != cur {
-                        // Where the lock had this point on the frame before.
-                        anchor = if g > a {
-                            flat(fpos(g - 1, node)) + plant_off[g - a - 1]
-                        } else {
-                            flat(fpos(g, node))
-                        };
-                        cur = node;
+        let mut apply = |frames: &mut [Vec<Option<Trs>>],
+                         rep: &mut CleanReport,
+                         leg: &Leg,
+                         f: usize,
+                         o: Vec3| {
+            if o.length() < 1e-7 {
+                return;
+            }
+            let w = rig.world(&frames[f]);
+            let rot = w[leg.ft].rotation();
+            place_foot(rig, &mut frames[f], leg, w[leg.ft].t + o, rot);
+            changed[f] = true;
+            rep.lock_max_m = rep.lock_max_m.max(o.length());
+        };
+        match ride {
+            Some(ride) => {
+                for (f, fr) in frames.iter_mut().enumerate() {
+                    let d = ride.shift[if f < ride.period { f } else { 0 }];
+                    if d.length() > 1e-7 {
+                        shift_hips(rig, fr, hips, d);
+                        rep.ride_max_m = rep.ride_max_m.max(d.length());
                     }
-                    plant_off[g - a] = anchor - flat(fpos(g, node));
                 }
-                // A plant that would have to move the foot far is a fall or
-                // a deliberate drag, not a skate.
-                if plant_off.iter().any(|o| o.length() > LOCK_MAX * k) {
-                    continue;
-                }
-                rep.plants_locked += 1;
-                for g in a..b {
-                    offset[g] = plant_off[g - a];
-                    weight[g] = 1.0;
-                }
-                for r in 1..=LOCK_RAMP {
-                    let w = smoothstep(1.0 - r as f64 / (LOCK_RAMP + 1) as f64);
-                    if a >= r && w > weight[a - r] {
-                        offset[a - r] = offset[a];
-                        weight[a - r] = w;
-                    }
-                    if b - 1 + r < n && w > weight[b - 1 + r] {
-                        offset[b - 1 + r] = offset[b - 1];
-                        weight[b - 1 + r] = w;
+                rep.belt_mps = ride.belt.length() / k;
+                world = world_of(frames);
+                let p = ride.period;
+                let period_s = p as f64 * dt;
+                for leg in &legs {
+                    // Start the cycle on a frame this leg is in the air, so
+                    // each of its plants is one run of frames.
+                    let flat_seq: Vec<(usize, f64)> = (0..p).map(|f| (f, times[f])).collect();
+                    let planted = plants_of(leg, &world, &flat_seq, ride.belt, k);
+                    let Some(r) = planted.iter().position(|pl| !pl) else {
+                        continue;
+                    };
+                    let seq: Vec<(usize, f64)> = (0..p)
+                        .map(|j| {
+                            let f = (r + j) % p;
+                            (f, times[f] + if r + j >= p { period_s } else { 0.0 })
+                        })
+                        .collect();
+                    let (locks, plants) = lock_offsets(leg, &world, &seq, ride.belt, k, true);
+                    rep.plants_locked += plants;
+                    for (j, o) in locks.iter().enumerate() {
+                        apply(frames, &mut rep, leg, seq[j].0, *o);
+                        // The frame that repeats the first gets the first's.
+                        if seq[j].0 == 0 && p < n {
+                            apply(frames, &mut rep, leg, n - 1, *o);
+                        }
                     }
                 }
             }
-            for g in 0..n {
-                let o = offset[g].scale(weight[g]);
-                if o.length() < 1e-7 {
-                    continue;
+            // An in-place cycle that was not read keeps its stance speed
+            // (locking it to the median belt made the walk's skate worse).
+            None if median_belt.length() > 0.0 => {}
+            None => {
+                let seq: Vec<(usize, f64)> = (0..n).map(|f| (f, times[f])).collect();
+                for leg in &legs {
+                    let (locks, plants) = lock_offsets(leg, &world, &seq, Vec3::ZERO, k, false);
+                    rep.plants_locked += plants;
+                    for (f, o) in locks.iter().enumerate() {
+                        apply(frames, &mut rep, leg, f, *o);
+                    }
                 }
-                let w = rig.world(&frames[g]);
-                let rot = w[leg.ft].rotation();
-                place_foot(rig, &mut frames[g], leg, w[leg.ft].t + o, rot);
-                changed[g] = true;
-                rep.lock_max_m = rep.lock_max_m.max(o.length());
             }
         }
         rep.lock_frames = changed.iter().filter(|c| **c).count();
@@ -440,6 +453,252 @@ pub fn clean_clip(
         helper_drivers.drive(rig, f);
     }
     rep
+}
+
+/// Largest horizontal move of the hips the belt ride may make (m at
+/// reference height). More than this is not a stance wobble.
+pub const RIDE_MAX: f64 = 0.08;
+/// The last frame repeats the first when every foot point and the hips are
+/// within this of where they started (m at reference height).
+pub const LOOP_REPEAT: f64 = 0.002;
+
+/// An in-place cycle read as a body riding over planted feet.
+struct Ride {
+    /// The belt every planted foot stands still on (m/s, horizontal).
+    belt: Vec3,
+    /// Frames in one period (the clip's frames, less a last frame that
+    /// repeats the first).
+    period: usize,
+    /// Horizontal hips move per frame of the period.
+    shift: Vec<Vec3>,
+}
+
+/// A leg's planted frames along `seq` (frame, time), on `belt`: lowest
+/// point under `CONTACT_HEIGHT` and slower than `PLANT_SPEED`, as `motion
+/// check` scores them.
+fn plants_of(
+    leg: &Leg,
+    world: &[Vec<crate::glb::Affine>],
+    seq: &[(usize, f64)],
+    belt: Vec3,
+    k: f64,
+) -> Vec<bool> {
+    let m = seq.len();
+    let fpos = |j: usize, node: usize| world[seq[j].0][node].t - belt.scale(seq[j].1 - seq[0].1);
+    (0..m)
+        .map(|j| {
+            let (node, h) = lowest(leg, &world[seq[j].0]);
+            let (a, b) = (j.saturating_sub(1), (j + 1).min(m - 1));
+            if a == b {
+                return h < CONTACT_HEIGHT * k;
+            }
+            let speed = flat(fpos(b, node) - fpos(a, node)).length() / (seq[b].1 - seq[a].1);
+            h < CONTACT_HEIGHT * k && speed < PLANT_SPEED * k
+        })
+        .collect()
+}
+
+/// The ankle moves that lock one leg's sliding plants along `seq` (frame,
+/// time; positions taken on `belt`), per step of `seq`, eased in and out
+/// over `LOCK_RAMP` steps (round the end of `seq` when it is a `cycle`),
+/// and how many plants were locked. The point that is down stays where it
+/// is; the move carries on across a heel-to-ball roll.
+fn lock_offsets(
+    leg: &Leg,
+    world: &[Vec<crate::glb::Affine>],
+    seq: &[(usize, f64)],
+    belt: Vec3,
+    k: f64,
+    cycle: bool,
+) -> (Vec<Vec3>, usize) {
+    let m = seq.len();
+    let fpos = |j: usize, node: usize| world[seq[j].0][node].t - belt.scale(seq[j].1 - seq[0].1);
+    let low: Vec<(usize, f64)> = (0..m).map(|j| lowest(leg, &world[seq[j].0])).collect();
+    let planted = plants_of(leg, world, seq, belt, k);
+    let mut offset = vec![Vec3::ZERO; m];
+    let mut weight = vec![0.0f64; m];
+    let mut locked = 0;
+    let mut f = 0;
+    while f < m {
+        if !planted[f] {
+            f += 1;
+            continue;
+        }
+        let a = f;
+        while f < m && planted[f] {
+            f += 1;
+        }
+        let b = f;
+        if b - a < 2 {
+            continue;
+        }
+        let slide: f64 = (a..b - 1)
+            .map(|g| flat(fpos(g + 1, low[g].0) - fpos(g, low[g].0)).length())
+            .sum();
+        // A cycle's plants all hold: what one plant slides is under the
+        // threshold, but left in, the stance speed is not the belt's and
+        // every plant drifts on it.
+        if !cycle && slide <= SKATE_DISTANCE * k {
+            continue;
+        }
+        // The point that is down stays where it is. When another point
+        // becomes the lowest (a heel-to-ball roll, or a flat foot's tie
+        // flipping), the old one still holds across that frame, as `motion
+        // check` follows it, and the new one takes over from where that
+        // leaves it. (Holding the new point from the frame before let the
+        // old one move as the foot tilted: 1.6-1.9 cm of slide per switch
+        // on the cast's video-made clips.)
+        let mut plant_off = vec![Vec3::ZERO; b - a];
+        let mut cur = low[a].0;
+        let mut anchor = flat(fpos(a, cur));
+        for g in a + 1..b {
+            let off = anchor - flat(fpos(g, cur));
+            plant_off[g - a] = off;
+            let node = low[g].0;
+            if node != cur {
+                anchor = flat(fpos(g, node)) + off;
+                cur = node;
+            }
+        }
+        // A plant that would have to move the foot far is a fall or a
+        // deliberate drag, not a skate.
+        if plant_off.iter().any(|o| o.length() > LOCK_MAX * k)
+            || plant_off.iter().all(|o| o.length() < 1e-7)
+        {
+            continue;
+        }
+        locked += 1;
+        for g in a..b {
+            offset[g] = plant_off[g - a];
+            weight[g] = 1.0;
+        }
+        for r in 1..=LOCK_RAMP {
+            let w = smoothstep(1.0 - r as f64 / (LOCK_RAMP + 1) as f64);
+            let before = if a >= r {
+                Some(a - r)
+            } else if cycle {
+                Some((a + m - r % m) % m)
+            } else {
+                None
+            };
+            if let Some(i) = before.filter(|&i| w > weight[i]) {
+                offset[i] = offset[a];
+                weight[i] = w;
+            }
+            let after = if b - 1 + r < m {
+                Some(b - 1 + r)
+            } else if cycle {
+                Some((b - 1 + r) % m)
+            } else {
+                None
+            };
+            if let Some(i) = after.filter(|&i| w > weight[i]) {
+                offset[i] = offset[b - 1];
+                weight[i] = w;
+            }
+        }
+    }
+    ((0..m).map(|j| offset[j].scale(weight[j])).collect(), locked)
+}
+
+/// An in-place cycle as a body riding over its planted feet. On a real
+/// walk the pelvis speeds up and slows down within each step while the
+/// stance foot stays put; a clip keyed in place carries that as a stance
+/// foot that wanders back and forth on the belt, which no playback speed
+/// can match. Per pair of frames, the planted feet's mean horizontal step
+/// is what the belt should have moved them: the belt is the mean of those
+/// steps over the cycle (so the body ends where it started), and the hips
+/// take the difference, smoothed, so the feet stand still on that one
+/// belt. None when under a quarter of the cycle is supported or the hips
+/// would move more than `RIDE_MAX`: not a gait this reads.
+fn belt_ride(
+    legs: &[Leg],
+    world: &[Vec<crate::glb::Affine>],
+    hips: usize,
+    median_belt: Vec3,
+    k: f64,
+    dt: f64,
+) -> Option<Ride> {
+    let n = world.len();
+    let repeats = legs
+        .iter()
+        .flat_map(|l| l.points.iter().map(|p| p.0))
+        .chain([hips])
+        .all(|nd| (world[n - 1][nd].t - world[0][nd].t).length() < LOOP_REPEAT * k);
+    let p = if repeats { n - 1 } else { n };
+    if p < 4 {
+        return None;
+    }
+    // Planted on the median belt, the cycle's frames taken round.
+    let low: Vec<Vec<(usize, f64)>> = legs
+        .iter()
+        .map(|l| (0..p).map(|f| lowest(l, &world[f])).collect())
+        .collect();
+    let planted: Vec<Vec<bool>> = (0..legs.len())
+        .map(|i| {
+            (0..p)
+                .map(|f| {
+                    let (node, h) = low[i][f];
+                    let (a, b) = ((f + p - 1) % p, (f + 1) % p);
+                    let v = flat(world[b][node].t - world[a][node].t).scale(1.0 / (2.0 * dt));
+                    h < CONTACT_HEIGHT * k && (v - median_belt).length() < PLANT_SPEED * k
+                })
+                .collect()
+        })
+        .collect();
+    // Per pair of frames: the planted feet's mean step.
+    let mut step = vec![None; p];
+    let mut sum = Vec3::ZERO;
+    let mut supported = 0usize;
+    for f in 0..p {
+        let g = (f + 1) % p;
+        let mut d = Vec3::ZERO;
+        let mut c = 0usize;
+        for i in 0..legs.len() {
+            if planted[i][f] && planted[i][g] {
+                let node = low[i][f].0;
+                d = d + flat(world[g][node].t - world[f][node].t);
+                c += 1;
+            }
+        }
+        if c > 0 {
+            let d = d.scale(1.0 / c as f64);
+            step[f] = Some(d);
+            sum = sum + d;
+            supported += 1;
+        }
+    }
+    if supported * 4 < p {
+        return None;
+    }
+    let belt_step = sum.scale(1.0 / supported as f64);
+    let mut shift = vec![Vec3::ZERO; p];
+    for f in 0..p - 1 {
+        shift[f + 1] = shift[f] + step[f].map(|d| belt_step - d).unwrap_or(Vec3::ZERO);
+    }
+    // Smoothed round the cycle (the feet's own jitter stays out of the
+    // body; the lock takes it), about its mean.
+    for _ in 0..2 {
+        let prev = shift.clone();
+        for f in 0..p {
+            shift[f] = (prev[(f + p - 1) % p] + prev[f].scale(2.0) + prev[(f + 1) % p]).scale(0.25);
+        }
+    }
+    let mean = shift
+        .iter()
+        .fold(Vec3::ZERO, |a, v| a + *v)
+        .scale(1.0 / p as f64);
+    for v in shift.iter_mut() {
+        *v = *v - mean;
+    }
+    if shift.iter().any(|v| v.length() > RIDE_MAX * k) {
+        return None;
+    }
+    Some(Ride {
+        belt: belt_step.scale(1.0 / dt),
+        period: p,
+        shift,
+    })
 }
 
 fn flat(v: Vec3) -> Vec3 {
@@ -519,6 +778,13 @@ pub fn clean_glb(
         if !clips.is_empty() && !clips.contains(&anim.name) {
             continue;
         }
+        let mut anim = anim.clone();
+        let hold = if opts.hold {
+            anim.drop_loop_hold()
+        } else {
+            0.0
+        };
+        let anim = &anim;
         let (times, mut frames) = motioncheck::sample(&rig, anim, None);
         let name = match suffix {
             Some(s) => format!("{}{}", anim.name, s),
@@ -535,6 +801,7 @@ pub fn clean_glb(
             opts,
         );
         rep.name = name.clone();
+        rep.hold_dropped_s = hold;
         let nodes = written_nodes(&rig, &map, anim);
         let json = crate::stylize_body::encode_clip(&mut out, &rig, &name, &times, &nodes, &frames);
         new_anims.push((ai, json));

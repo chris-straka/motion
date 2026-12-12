@@ -4,6 +4,13 @@ use crate::glb::canonical_quat;
 use crate::math::{shortest_arc, Quat, Vec3};
 use crate::rig::{Rig, Trs};
 
+/// A limb bent the wrong way about its anatomical hinge by less than this
+/// (radians, 20 deg) is taken for straight: [`solve_arm_turn`] bends it the
+/// natural way. Twice what `motion check` allows past straight
+/// (`LIMIT_HYPEREXTEND_DEG`, 10 deg), so a limb the check passes never
+/// bends backward.
+pub const NATURAL_SIDE: f64 = 0.349_065_850_398_865_9;
+
 /// Two-bone IK on one arm: move the wrist to `target`, keep the shoulder,
 /// the elbow's bend plane and the hand's world rotation.
 pub fn solve_arm(
@@ -82,12 +89,24 @@ pub fn solve_arm_turn(
         let (lu, lv) = (u_perp.length(), v_perp.length());
         let qb = if lu > 1e-9 && lv > 1e-9 {
             let c = (u_perp.dot(v_perp) / (lu * lv)).clamp(-1.0, 1.0);
-            let sign = if u_perp.cross(v_perp).dot(axis) >= 0.0 {
+            let side = if u_perp.cross(v_perp).dot(axis) >= 0.0 {
                 1.0
             } else {
                 -1.0
             };
-            let alpha = sign * crate::detmath::acos(c);
+            let alpha = side * crate::detmath::acos(c);
+            // The side the limb bends to. About the anatomical axis the
+            // natural bend is positive, and a limb at most `NATURAL_SIDE`
+            // past straight is a straight limb with noise on it: it bends
+            // the natural way (keeping the noise's side folded elbows 34-44
+            // deg backward). Further past, the clip itself holds the limb
+            // that way (an upper arm whose twist the source did not keep)
+            // and the side stays.
+            let sign = if rest_axis.is_some() && alpha > -NATURAL_SIDE {
+                1.0
+            } else {
+                side
+            };
             let k = ((reach * reach - a * a - b * b) / 2.0 - u_par.dot(v_par)) / (lu * lv);
             let target_angle = sign * crate::detmath::acos(k.clamp(-1.0, 1.0));
             Quat::from_axis_angle(axis, target_angle - alpha)
@@ -208,5 +227,105 @@ mod tests {
             Quat::IDENTITY,
         );
         assert!(locals.iter().all(|l| l.is_none()));
+    }
+
+    /// Signed bend of a limb about its anatomical hinge, degrees (positive
+    /// = the natural way: elbow forward, knee back).
+    fn flex_deg(rig: &Rig, locals: &[Option<Trs>], upper: usize, fore: usize, hand: usize) -> f64 {
+        let w = rig.world(locals);
+        let axis = w[upper].rotation().rotate_vec(
+            rig.rest_world[upper]
+                .rotation()
+                .conj()
+                .rotate_vec(hinge_axis(rig, upper, fore, hand).unwrap()),
+        );
+        let (u, v) = (w[fore].t - w[upper].t, w[hand].t - w[fore].t);
+        let (up, vp) = (u - axis.scale(u.dot(axis)), v - axis.scale(v.dot(axis)));
+        let c = (up.dot(vp) / (up.length() * vp.length())).clamp(-1.0, 1.0);
+        let s = if up.cross(vp).dot(axis) >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        s * crate::detmath::acos(c).to_degrees()
+    }
+
+    /// A limb that reads a few degrees past straight (mocap noise on a
+    /// straight arm or leg) and is then asked to shorten must bend the
+    /// natural way. It bent further the wrong way: the solver kept "the
+    /// bend's side", and the side of a straight limb is noise (34-44 deg
+    /// backward elbows on the cast's sword cuts, 2026-12-11).
+    #[test]
+    fn a_limb_a_little_past_straight_bends_the_natural_way() {
+        let doc = crate::fixture::humanoid(crate::fixture::Naming::Def, false, false).unwrap();
+        let rig = Rig::from_doc(&doc).unwrap();
+        for (a, b, c) in [
+            ("DEF-upper_arm.R", "DEF-forearm.R", "DEF-hand.R"),
+            ("DEF-upper_arm.L", "DEF-forearm.L", "DEF-hand.L"),
+            ("DEF-thigh.L", "DEF-shin.L", "DEF-foot.L"),
+        ] {
+            let (upper, fore, hand) = (
+                rig.find(a).unwrap(),
+                rig.find(b).unwrap(),
+                rig.find(c).unwrap(),
+            );
+            let axis = hinge_axis(&rig, upper, fore, hand).unwrap();
+            for past in [0.0f64, -4.0, -9.0] {
+                // The lower bone turned `past` degrees about the hinge.
+                let mut locals: Vec<Option<Trs>> = vec![None; rig.names.len()];
+                let turn = Quat::from_axis_angle(axis, past.to_radians());
+                let mut l = rig.rest[fore];
+                l.r = canonical_quat(
+                    rig.rest_world[upper]
+                        .rotation()
+                        .conj()
+                        .mul(turn.mul(rig.rest_world[fore].rotation())),
+                );
+                locals[fore] = Some(l);
+                let before = flex_deg(&rig, &locals, upper, fore, hand);
+                assert!(
+                    (before - past).abs() < 0.5,
+                    "{a}: posed {before}, want {past}"
+                );
+                // Pull the wrist 15% of the limb toward the shoulder.
+                let w = rig.world(&locals);
+                let target = w[hand].t + (w[upper].t - w[hand].t).scale(0.15);
+                solve_arm(&rig, &mut locals, upper, fore, hand, target);
+                let after = flex_deg(&rig, &locals, upper, fore, hand);
+                assert!(after > 20.0, "{a} from {past} deg: bent {after} deg");
+                let reached = (rig.world(&locals)[hand].t - target).length();
+                assert!(reached < 1e-6, "{a}: wrist {reached} m off its target");
+            }
+        }
+    }
+
+    /// A limb the clip itself holds clearly bent the other way (an upper
+    /// arm whose twist the source did not keep) keeps that side: flipping
+    /// it would throw the elbow across the arm for a small wrist move.
+    #[test]
+    fn a_limb_clearly_bent_the_other_way_keeps_its_side() {
+        let doc = crate::fixture::humanoid(crate::fixture::Naming::Def, false, false).unwrap();
+        let rig = Rig::from_doc(&doc).unwrap();
+        let (upper, fore, hand) = (
+            rig.find("DEF-upper_arm.R").unwrap(),
+            rig.find("DEF-forearm.R").unwrap(),
+            rig.find("DEF-hand.R").unwrap(),
+        );
+        let axis = hinge_axis(&rig, upper, fore, hand).unwrap();
+        let mut locals: Vec<Option<Trs>> = vec![None; rig.names.len()];
+        let turn = Quat::from_axis_angle(axis, (-50.0f64).to_radians());
+        let mut l = rig.rest[fore];
+        l.r = canonical_quat(
+            rig.rest_world[upper]
+                .rotation()
+                .conj()
+                .mul(turn.mul(rig.rest_world[fore].rotation())),
+        );
+        locals[fore] = Some(l);
+        let w = rig.world(&locals);
+        let target = w[hand].t + (w[upper].t - w[hand].t).scale(0.1);
+        solve_arm(&rig, &mut locals, upper, fore, hand, target);
+        let after = flex_deg(&rig, &locals, upper, fore, hand);
+        assert!(after < -50.0, "bent {after} deg");
     }
 }
