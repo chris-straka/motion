@@ -28,10 +28,17 @@ mine=$(for c in $(git log --format=%H --grep "^carbon $SLUG: " "$BASE..HEAD"); d
 other=$( (echo "$mine"; git status --porcelain | cut -c4-) | grep -v -E '^(rust/core/src/attack/grip\.rs)?$' | sort -u)
 if [ -z "$other" ]; then pass "only rust/core/src/attack/grip.rs changed"; else fail "other files changed"; echo "$other" | show; fi
 
-if git diff --quiet "$BASE" -- rust/core/src/readcam.rs rust/core/tests rust/cli/tests tools/bench/grip_gate.sh; then
-  pass "readcam.rs, tests, and grip_gate.sh unchanged since gate base"
+# Guard the worker's own changes (its carbon commits and the working tree),
+# not the whole history since the gate was added: later items legitimately
+# change readcam.rs and tests, and a base-commit diff read every one of them
+# as a violation (fixed 2026-12-19).
+prot=$( (printf '%s\n' "$mine"; git status --porcelain | cut -c4-) \
+  | grep -E '^(rust/core/src/readcam\.rs|rust/core/tests/|rust/cli/tests/|tools/bench/grip_gate\.sh)' || true)
+if [ -z "$prot" ]; then
+  pass "readcam.rs, tests, and grip_gate.sh untouched by motion-4 worker commits and working tree"
 else
-  fail "readcam.rs, tests, or grip_gate.sh changed since gate base"
+  fail "readcam.rs, tests, or grip_gate.sh touched by motion-4 worker commits or working tree"
+  printf '%s\n' "$prot" | show
 fi
 
 echo "== tests kept"

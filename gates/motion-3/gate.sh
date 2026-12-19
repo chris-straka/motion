@@ -25,10 +25,17 @@ mine=$(for c in $(git log --format=%H --grep "^carbon $SLUG: " "$BASE..HEAD"); d
 other=$( (echo "$mine"; git status --porcelain | cut -c4-) | grep -v -E '^(tools/gate/carbon\.sh)?$' | sort -u)
 if [ -z "$other" ]; then pass "only tools/gate/carbon.sh changed"; else fail "other files changed"; echo "$other" | show; fi
 
-if git diff --quiet "$BASE" -- tools/gate/planted.sh gates/$SLUG rust tests; then
-  pass "planted.sh, gate, rust/, and tests/ unchanged since gate base"
+# Guard the worker's own changes (its carbon commits and the working tree),
+# not the whole history since the gate was added: later items legitimately
+# change rust/ and tests, and a base-commit diff read every one of them as a
+# violation (fixed 2026-12-19).
+prot=$( (printf '%s\n' "$mine"; git status --porcelain | cut -c4-) \
+  | grep -E '^(tools/gate/planted\.sh$|gates/motion-3/|rust/|tests/)' || true)
+if [ -z "$prot" ]; then
+  pass "planted.sh, gate, rust/, and tests untouched by motion-3 worker commits and working tree"
 else
-  fail "protected files changed since gate base"
+  fail "planted.sh, gate, rust/, or tests touched by motion-3 worker commits or working tree"
+  printf '%s\n' "$prot" | show
 fi
 
 echo "== tools/gate/carbon.sh exists and is executable"

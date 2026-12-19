@@ -32,10 +32,17 @@ other=$( (echo "$mine"; git status --porcelain | cut -c4-) | grep -v -E '^(rust/
 if [ -z "$other" ]; then pass "only rust/core/src/attack/ changed"; else fail "other files changed"; echo "$other" | show; fi
 
 echo "== protected tolerances and tests"
-if git diff --quiet "$BASE" -- rust/core/tests rust/cli/tests rust/core/src/readcam.rs; then
-  pass "tests and readcam.rs unchanged since gate base"
+# Guard the worker's own changes (its carbon commits and the working tree),
+# not the whole history since the gate was added: later items legitimately
+# change readcam.rs and tests, and a base-commit diff read every one of them
+# as a violation (fixed 2026-12-19).
+prot=$( (printf '%s\n' "$mine"; git status --porcelain | cut -c4-) \
+  | grep -E '^(rust/core/tests/|rust/cli/tests/|rust/core/src/readcam\.rs)' || true)
+if [ -z "$prot" ]; then
+  pass "tests and readcam.rs untouched by motion-2 worker commits and working tree"
 else
-  fail "tests or readcam.rs changed since gate base"
+  fail "tests or readcam.rs touched by motion-2 worker commits or working tree"
+  printf '%s\n' "$prot" | show
 fi
 if grep -q 'assert!(m.grip < 1e-9' rust/core/tests/attack.rs; then
   pass "attack.rs keeps strict 1e-9 grip tolerance"
