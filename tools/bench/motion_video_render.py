@@ -602,18 +602,21 @@ def setup_render():
     scn.render.image_settings.file_format = 'PNG'
     # Label and frame number in the corner (the render's stamp).
     r = scn.render
-    r.use_stamp = True
-    for a in dir(r):
-        if a.startswith("use_stamp_") and a not in ("use_stamp_note",):
-            try:
-                setattr(r, a, False)
-            except (AttributeError, TypeError):
-                pass
-    r.use_stamp = True
-    r.use_stamp_note = True
-    r.stamp_font_size = max(12, H // 26)
-    r.stamp_foreground = (1, 1, 1, 1)
-    r.stamp_background = (0, 0, 0, 0.55)
+    if SPEC.get("stamp", True):
+        r.use_stamp = True
+        for a in dir(r):
+            if a.startswith("use_stamp_") and a not in ("use_stamp_note",):
+                try:
+                    setattr(r, a, False)
+                except (AttributeError, TypeError):
+                    pass
+        r.use_stamp = True
+        r.use_stamp_note = True
+        r.stamp_font_size = max(12, H // 26)
+        r.stamp_foreground = (1, 1, 1, 1)
+        r.stamp_background = (0, 0, 0, 0.55)
+    else:
+        r.use_stamp = False
 
 
 def sun_for_workbench(to_sun):

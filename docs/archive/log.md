@@ -767,3 +767,24 @@ commit after it.
   the clavicle change on six rigs (two tune, four held-out): limb-in-body frames rose
   on all six (12.9 -> 23.0, 6.8 -> 14.0, 26.6 -> 30.9, 5.2 -> 10.3, 15.3 ->
   19.8, 7.0 -> 10.5%), past-limit frames on all six. The offsets stay.
+
+## 2026-12-19: motion-10 round-trip gate (video in, scored clip out); gate-base guard for motion-2/-3/-4
+
+- **Gates motion-2/-3/-4 were failing on clean main**. Their "protected
+  files unchanged" check diffed the whole history since the 2026-11-19 gate
+  commit against `readcam.rs`, `tests/`, `tools/gate/planted.sh` and `rust/`,
+  so every later item that legitimately changed those made three finished
+  gates red. Now each guards what its scope rule guards: its own carbon
+  commits (`carbon <slug>:`) plus the working tree. Re-run: all three print
+  GATE PASS with every check green (315 tests, goldens, grip gate, Python).
+- **Video round-trip gate (motion-10)**. `tools/bench/video_roundtrip.py`
+  renders UAL `Walk_Loop` on the mannequin (no caption stamp: added
+  `"stamp": false` to `motion_video_render.py`), extracts it with the GEM-X
+  SOMA runner, grounds the hovering feet, retargets with `animate --clean`,
+  and scores against the source with `pro_bench.compare`. On the real clip:
+  pose 13.3 deg (<= 15), plants IoU 0.778 (>= 0.75), skate 0 cm, 0 sink/float
+  frames. The grounded step matters: without it the clip floats 9 cm and
+  plants IoU is 0.0. Tried and dropped: the in-place `UAL1_Standard.glb`
+  library as render source (GEM-X reads it as a traveling walk; pose 20.9 deg,
+  IoU 0.0). GPU GEM-X crashed at export on a scale57 assertion under GPU
+  contention; CPU ran clean (15m42s). Numbers in `docs/measurements.md`.

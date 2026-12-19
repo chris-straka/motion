@@ -10,6 +10,40 @@ the CLI outputs byte-for-byte.
 See `docs/clean.md` ("The game's cast": 17 rigs, tune and held-out, before
 and after, with the commands) and `PLAN.md` ("Status on today's cast").
 
+## Video round-trip (motion-10, 2026-12-19, f: RTX 2060 SUPER 8 GB, Blender 5.2.1)
+
+`tools/bench/video_roundtrip.py run --clip Walk_Loop` (gate:
+`gates/motion-10/gate.sh`). UAL `Walk_Loop` (41 frames, 30 fps) rendered on
+the UAL mannequin with `motion_video_render.py` (close camera, `stamp:
+false`: 41 frames -> MP4, 2 min 13 s), extracted with the GEM-X SOMA runner
+(`gemx_run.py`, SOMA 77 joints: 41 frames, FK error 0.0 mm, no camera
+motion, mean keypoint confidence 0.96; 15 min 42 s on 8 CPU cores, the
+GPU being busy), per-frame grounded (`ground_motion_json`: lifts the root
+up to 4.8 cm so the lowest foot joint is on the floor), retargeted with
+`motionforge animate --clean` onto the standardized `Mannequin_F` body and
+scored by `pro_bench.compare` against the source clip:
+
+| metric | value | pass line |
+| ------ | ----- | --------- |
+| pose error (worst joint, mean over frames) | 13.3 deg (`elbow.L flex`) | <= 15 deg |
+| plants IoU (min per foot) | 0.778 | >= 0.75 |
+| skate | 0 cm (source 5.4 cm) | <= source + 2.5 |
+| sink / float frames | 0 / 0 | <= 2 / <= 10% |
+| timing (lag frames) | 1 | <= 1 |
+
+What the round trip teaches about GEM-X: the extracted SOMA motion hovers
+(the walk's feet 0.6-5.9 cm above the floor, unevenly, so `clean`'s
+whole-clip ground pass does not fire: float 9 cm, plants IoU 0.0 without
+the grounding step, 0.778 with it). `ground_motion_json` is that step.
+
+Tried and dropped: rendering the in-place `UAL1_Standard.glb` library as
+the source: GEM-X reads it as a traveling walk (its SOMA normalizes the
+heading) and the retarget mismatches its source (plants IoU 0.0, pose
+20.9 deg); the root-motion `_RM` library is the source. The GPU GEM-X
+path also failed twice on a scale57 global-scale assertion at the SOMA
+export stage when run in this session's GPU-contended state (the CPU path
+exports cleanly); the runner itself is not edited here.
+
 ## Motion check and body stylizer (2026-11-12)
 
 See `docs/motion-check.md` (known-answer tests, the game's 31 clips

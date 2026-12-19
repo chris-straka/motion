@@ -43,6 +43,7 @@ Active design specs, contracts, benchmarks, and archived R&D logs for `motion` (
 
 - [Pro Clip Benchmark](pro-bench.md) — Calibration and held-out benchmark evaluation against CC0 motion libraries (`tools/bench/pro_bench.py`).
 - Cast bench (`tools/bench/cast_bench.py`) — A game's own clip library on the rigs the game plays today, as a plain copy, with `animate` and with `animate --clean`; tune and held-out rig sets side by side (numbers in [clean.md](clean.md)).
+- Video round-trip (`tools/bench/video_roundtrip.py`, `tools/bench/roundtrip_gate.sh`, `gates/motion-10/gate.sh`) — A CC0 UAL clip rendered on the mannequin, extracted from video with NVIDIA GEM-X (SOMA 77), grounded, retargeted with `animate --clean`, and scored against the source with pro-bench's pose and plants checks (pass: pose <= 15 deg, plants IoU >= 0.75; results in [measurements.md](measurements.md)).
 - [Measurements](measurements.md) — Recorded timings, error bounds, and benchmark figures with reproducing commands.
 
 ## Archived R&D / Spike Logs
