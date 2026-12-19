@@ -18,6 +18,9 @@ class VideoRoundtripTests(unittest.TestCase):
         self.assertEqual(video_roundtrip.STEPS, ["render", "extract", "animate", "score"])
 
     def test_self_test_passes_and_corrupted_copy_fails(self):
+        cli = os.environ.get("MOTIONFORGE_BIN") or video_roundtrip.pro_bench._cli()
+        if not os.path.exists(cli) and not os.environ.get("MF_REQUIRE_CLI"):
+            self.skipTest(f"needs built motionforge CLI at {cli}")
         with tempfile.TemporaryDirectory() as td:
             res = video_roundtrip.self_test(td)
             self.assertTrue(res["ok"], f"self-test failed: {res}")
