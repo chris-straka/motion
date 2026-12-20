@@ -136,6 +136,8 @@ MEASURES = [
     ("through_share", "limb-in-body frames %"),
     ("through_cm", "deepest in body cm"),
     ("limit_share", "past-joint-limit frames %"),
+    ("shoulder_fails", "clips failing the shoulder measure"),
+    ("shoulder_worst_cm", "worst shoulder median cm (side)"),
     ("rough_mm", "back-and-forth mm"),
 ]
 
@@ -147,6 +149,7 @@ def score(check, only=None):
     feet = [c["feet"] for c in clips]
     thr = [c.get("through_body") or {} for c in clips]
     lim = [c.get("limits") or {} for c in clips]
+    sh = [c.get("shoulders") or {} for c in clips]
     return {
         "clips": len(clips),
         "skate_share": 100.0 * sum(f["skate_frames"] for f in feet) / frames,
@@ -159,6 +162,10 @@ def score(check, only=None):
         "through_cm": max([t.get("mesh_depth_cm", 0) for t in thr] or [0]),
         "limit_share": 100.0 * sum(l.get("frames", 0) for l in lim) / frames,
         "rough_mm": sum(max([r["mean_mm"] for r in c.get("rough") or []] or [0]) for c in clips),
+        "shoulder_fails": sum(1 for x in sh if x.get("fails")),
+        "shoulder_worst_cm": max(
+            [max(abs(x.get("l_cm", 0)), abs(x.get("r_cm", 0))) for x in sh] or [0]
+        ),
     }
 
 

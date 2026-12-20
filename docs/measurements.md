@@ -263,6 +263,31 @@ creature.json clip.json`; renders: `render.py --mode motion` (headless render no
   Numbers in [creature.md](creature.md) ("Lining up the views") and
   [archive/log.md](archive/log.md).
 
+## Item 7: a shoulder held off rest, where it came from, and `clean` levelling it (2026-12-19)
+
+Hero: the game's own 32-clip hero file (2.0 m), scored with
+`motionforge motion check --no-through --json` (`shoulders`), and each clip's
+source read directly from `<clip>.motion.json` (SOMA joints, the same
+upper-arm joint height in the chest frame).
+
+| clips | source | shoulder median L/R cm | fails |
+| ----- | ------ | ---------------------- | ----- |
+| `attack_1..3`, `death`, `hit`, `land`, `leap`, `twirl`, `somersault`, `dodge` (10) | video (Flow + GEM-X) | SOMA source itself -0.6..-3.5 cm (matches the hero to 0.2 cm) | 4 |
+| `enemy-*`, `quirin-*`, `sf_*`, `idle`, `walk`, `jog`, `run`, `carry` (22) | clip library | library's own skeleton +4.5..+9.8 cm HIGH on the 17 made on other skeletons | 3 |
+
+Re-baking the library onto the hero with today's `animate` (item 6's clavicle
+change included) gives 17 fails, +4..+8 cm HIGH on the same clips: item 6
+stopped the rest slope being dragged on, the source's steady clavicle offset
+is still carried as clip motion.
+
+`motionforge clean --input hero.glb --output out.glb --report r.json` (the
+new pass, `docs/clean.md` §4) then `motion check` on both, sums over the
+clips, before -> after: shoulder fails 7 -> 0, worst shoulder median 4.0 ->
+3.2 cm (the seven fixed clips 0.0 cm), through-body mesh frames 682 -> 671,
+skate 47.5 -> 48.1 cm, float 145 -> 145, sink 0 -> 0, joint-limit frames
+201 -> 201, back-and-forth 9.7 -> 9.9 mm. `shoulder_fix_deg` up to 20 deg
+(`enemy-death` 17, `quirin-death` 14, `hit` and `attack_2` 9-13).
+
 ## Pending owner gates (not runnable here)
 
 - P1: a Mixamo clip plays on the biped_hero rig in the Bevy game with no

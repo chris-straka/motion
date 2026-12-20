@@ -828,3 +828,38 @@ commit after it.
   identical (`clean --no-ground --no-lock --keep-hold` vs the original:
   skate 355.8 cm, float 749, sink 710.6 cm, plants 72, limits 262, rough
   9.9 mm on both), so the 30 vs 24 difference is not a defect.
+
+## 2026-12-19: item 7 measured and fixed — `clean` levels a shoulder held off rest (motion-15)
+
+- **Where the hero's low shoulder came from** (the game's 32-clip hero GLB,
+  2 m): 12 clips hold a shoulder median >= 2 cm off rest, 7 fail
+  the `ShoulderScore` gate (4 video-made, 3 library). The 10 video-made
+  clips' GEM-X/SOMA source motions hold the same shoulder low in the chest
+  frame (median within 0.2 cm of the hero's: `hit` SOMA -2.1/-2.4 vs
+  -2.0/-2.2; `attack_3` -1.3/-3.5 vs -1.2/-3.2), a steady 6-22 deg SOMA
+  clavicle rotation from rest. The 22 library clips: the library on its
+  own skeleton holds the 17 clips made on other skeletons +4.5..+9.8 cm
+  HIGH (its rest clavicle slopes 30.5 deg down where the hero's is
+  level); re-baking the library onto the hero with today's `animate`
+  (item 6's clavicle change included) gives 17 fails, +4..+8 cm high on
+  the same clips. So it is the source's steady clavicle pose in both
+  routes; item 6 only stopped the rest slope being dragged on and
+  `animate` may not level a static pose (owner-call).
+- **Fix, `clean` §4** (`rust/core/src/clean.rs`, `level_shoulders`): when
+  a clip is scored as holding a shoulder off rest (the check's own rule:
+  median past 1.5 cm and that side past it on > 80% of frames), turn the
+  clavicle about the chest's lateral axis on every frame so the upper-arm
+  joint moves back to rest height by that median, and turn the upper arm
+  back the same amount so the arm's own world rotation is unchanged.
+  Report `shoulder_l_cm`, `shoulder_r_cm`, `shoulder_fix_deg`;
+  `--no-shoulders` opts out; `giant`'s internal clean uses shoulders off.
+- **Measured on the hero** (`clean` then `motion check`, sums): shoulder
+  fails 7 -> 0, worst median 4.0 -> 3.2 cm (the seven fixed clips 0.0 cm),
+  through-body mesh frames 682 -> 671, skate 47.5 -> 48.1 cm, float
+  145 -> 145, sink 0 -> 0, joint-limit frames 201 -> 201, back-and-forth
+  9.7 -> 9.9 mm. Known-answer test
+  `a_shoulder_held_off_rest_is_leveled_without_moving_the_arm`; gate
+  `gates/motion-15/gate.sh` (fixture walk; planted 20-deg shoulder fails
+  then cleans to 0 cm with the arm world rotation kept; Rust test;
+  carbon.sh). `tools/bench/cast_bench.py` gains two shoulder rows
+  (`shoulder_fails`, `shoulder_worst_cm`).

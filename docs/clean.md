@@ -1,8 +1,8 @@
 # Clean: fix a rigged GLB's own clips
 
 `motionforge clean --input hero.glb --output out.glb [--clip NAME]
-[--suffix _clean] [--no-ground] [--no-lock] [--keep-hold] [--contact]
-[--report r.json]`
+[--suffix _clean] [--no-ground] [--no-lock] [--no-shoulders] [--keep-hold]
+[--contact] [--report r.json]`
 (`rust/core/src/clean.rs`), or `animate ... --clean` after a retarget.
 It fixes, on every clip, the defects `motion check` (`docs/motion-check.md`)
 measures where the fix is not a judgment call. Thresholds are motion
@@ -37,12 +37,24 @@ check` follows it) and the new one carries on from there. Leg IK,
    Then every plant is locked on that belt, round the loop. The report
    gives the belt (`belt_mps`, at 1.75 m) and the furthest the hips moved
    (`ride_max_cm`).
-4. **Arms out of the body** (`--contact`, off by default): the contact
+4. **A shoulder held off its rest height** (PLAN item 7; the
+   `ShoulderScore` `motion check` reports). Per side, the upper-arm
+   joint's height in the chest bone's frame against its rest height there;
+   when a clip is scored as holding a shoulder off rest (its median past
+   1.5 cm and that side past it on more than 80% of frames, the check's
+   rule), the clavicle is turned about the chest's lateral axis on every
+   frame so the upper-arm joint moves back to rest height by that median,
+   and the upper arm is turned back so the arm's own **world rotation is
+   unchanged**: only the shoulder joint's height moves. A shrug inside a
+   pose keeps its shape (the same height shift on every frame). Report:
+   `shoulder_l_cm`, `shoulder_r_cm`, `shoulder_fix_deg`. `--no-shoulders`
+   leaves it alone.
+5. **Arms out of the body** (`--contact`, off by default): the contact
    pass `animate` runs ([contact.md](contact.md)). Off because on the
    reference clips it jitters and turns wrists past their limits
    ([archive/log.md](archive/log.md)).
 
-5. **A loop's held first pose.** A loop whose second key repeats the
+6. **A loop's held first pose.** A loop whose second key repeats the
    first on every channel, and whose last key closes it, stands still for
    one key every time round. The first key is dropped (`--keep-hold`
    leaves it; the report gives `hold_dropped_ms`). A clip that does not
@@ -70,6 +82,11 @@ Twist helpers are re-driven from their drivers. Clips are resampled at
   half times the wander, the last frame still repeats the first;
 - the same walk with no wander: the hips move under 0.1 mm, nothing is
   locked;
+- a clip holding a shoulder a steady 20 deg down (the left clavicle turned
+  down every frame): the check fails it, `clean` levels it (under 0.5 cm
+  left, right untouched), the arm's own world rotation is the clip's on
+  every frame to 1e-6, `shoulder_fix_deg` reports the turn; the same turn
+  for only 4 of 20 frames (a shrug) is left alone;
 - a loop keyed 24 a second with its first key repeated: one key shorter,
   the rest moved up; a one-shot, a loop held on one channel only and a
   still pose are untouched (`rig.rs`, `hold_tests`).

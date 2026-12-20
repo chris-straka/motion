@@ -346,3 +346,73 @@ fn a_plant_that_rolls_from_heel_to_ball_is_locked_through_the_roll() {
     assert_eq!(c.feet.skating_plants, 0, "{:?}", c.feet);
     assert!(c.feet.worst_plant_m < 1e-6, "{:?}", c.feet);
 }
+
+/// Turn `node` (at rest) by world rotation `r` about its head.
+fn turned(rig: &Rig, node: usize, r: motion_core::math::Quat) -> Trs {
+    let parent = rig.parent[node].unwrap();
+    let mut t = rig.rest[node];
+    t.r = rig.rest_world[parent]
+        .rotation()
+        .conj()
+        .mul(r)
+        .mul(rig.rest_world[node].rotation())
+        .normalized();
+    t
+}
+
+/// A clip that holds a shoulder a steady offset off rest (a clavicle turned
+/// down for the whole clip, as the video-made clips and the library copies
+/// did): the check fails it, `clean` levels it, and the arm's own world
+/// rotation is left as it was.
+#[test]
+fn a_shoulder_held_off_rest_is_leveled_without_moving_the_arm() {
+    let s = subject();
+    let rig = &s.rig;
+    let n = 20;
+    let clav = rig.find("DEF-shoulder.L").unwrap();
+    let upper = rig.find("DEF-upper_arm.L").unwrap();
+    let fwd = motion_core::animate::forward(rig, &s.map);
+    // The sign of the turn that lowers the shoulder joint.
+    let probe = turned(
+        rig,
+        clav,
+        motion_core::math::Quat::from_axis_angle(fwd, 20f64.to_radians()),
+    );
+    let mut p_fr = still(rig, 1);
+    p_fr[0][clav] = Some(probe);
+    let sign = if score(&s, "idle", &times(1), &p_fr, false).shoulders.l_m < 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let turn = motion_core::math::Quat::from_axis_angle(fwd, sign * 20f64.to_radians());
+    let mut frames = still(rig, n);
+    for fr in frames.iter_mut() {
+        fr[clav] = Some(turned(rig, clav, turn));
+    }
+    let before = score(&s, "idle", &times(n), &frames, false);
+    assert!(before.shoulders.fails, "{:?}", before.shoulders);
+    let arm_before = rig.world(&frames[0])[upper].rotation();
+    let rep = clean(&s, &mut frames);
+    assert!(rep.shoulder_fix_deg > 5.0, "{rep:?}");
+    let c = score(&s, "idle", &times(n), &frames, false);
+    assert!(!c.shoulders.fails, "{:?}", c.shoulders);
+    assert!(c.shoulders.l_m.abs() < 0.005, "{:?}", c.shoulders);
+    assert!((c.shoulders.r_m).abs() < 0.002, "{:?}", c.shoulders);
+    // The arm's world rotation is what the clip asked for, frame by frame.
+    for (f, fr) in frames.iter().enumerate() {
+        let arm_after = rig.world(fr)[upper].rotation();
+        assert!(
+            arm_after.angle_to(arm_before) < 1e-6,
+            "frame {f}: {:?}",
+            arm_after.angle_to(arm_before)
+        );
+    }
+    // A shrug in one pose (only 4 of 20 frames) is left alone.
+    let mut shrug = still(rig, n);
+    for fr in shrug.iter_mut().take(4) {
+        fr[clav] = Some(turned(rig, clav, turn));
+    }
+    let rep = clean(&s, &mut shrug);
+    assert_eq!(rep.shoulder_fix_deg, 0.0, "{rep:?}");
+}

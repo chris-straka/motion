@@ -97,7 +97,7 @@ and a giant and numbers compare across characters.
   median is past it: a steady droop, not a shrug inside a pose. Why: a rig
   check on the cast found 14 of a hero's 32 clips holding a shoulder 2-5 cm
   low the whole length (`animate` keeps clavicles at their own rest slope;
-  `clean` does not touch them).
+  `clean` levelled them from 2026-12-19, `docs/clean.md` §4).
 - **Attacks** (clip names containing attack, slash, cut, combo, stab,
   swing, strike, punch or kick; `--attack-clips` to change): the weapon
   hand is `--weapon` (default R). The _tip_ is the blade's end when the

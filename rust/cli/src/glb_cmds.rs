@@ -1197,6 +1197,7 @@ pub fn cmd_clean(cmd: &Cmd) -> CmdResult {
         ground: !cmd.flag("no-ground"),
         lock: !cmd.flag("no-lock"),
         hold: !cmd.flag("keep-hold"),
+        shoulders: !cmd.flag("no-shoulders"),
         contact: if cmd.flag("contact") {
             contact_opts(cmd)?.map(|mut o| {
                 if cmd.get("contact-ramp").is_none() {
@@ -1248,6 +1249,14 @@ pub fn cmd_clean(cmd: &Cmd) -> CmdResult {
                 "  in-place cycle: belt {:.2} m/s, hips ride up to {:.1} cm\n",
                 c.belt_mps,
                 c.ride_max_m * 100.0
+            ));
+        }
+        if c.shoulder_fix_deg != 0.0 {
+            r.push_str(&format!(
+                "  shoulder held off rest: L {:+.1} R {:+.1} cm, clavicle turned up to {:.1} deg\n",
+                c.shoulder_l_m * 100.0,
+                c.shoulder_r_m * 100.0,
+                c.shoulder_fix_deg
             ));
         }
         if let Some(ct) = &c.contact {

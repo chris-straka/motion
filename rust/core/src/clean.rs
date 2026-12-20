@@ -41,12 +41,14 @@
 //! Twist helpers are re-driven from their drivers afterwards.
 
 use crate::contact::{Body, ClipContact, Options as ContactOptions};
+use crate::detmath;
 use crate::glb::{canonical_quat, Document};
 use crate::humanoid::Mapping;
 use crate::json::Json;
 use crate::math::{Quat, Vec3};
 use crate::motioncheck::{
-    self, CONTACT_HEIGHT, PLANT_SPEED, REF_HEIGHT, SINK_DEPTH, SKATE_DISTANCE,
+    self, CONTACT_HEIGHT, PLANT_SPEED, REF_HEIGHT, SHOULDER_DROP_M, SHOULDER_STEADY_SHARE,
+    SINK_DEPTH, SKATE_DISTANCE,
 };
 use crate::rig::{Animation, Rig, Trs};
 
@@ -69,6 +71,9 @@ pub struct CleanOptions {
     pub lock: bool,
     /// Drop a loop's held first key (`Animation::drop_loop_hold`).
     pub hold: bool,
+    /// Level a shoulder the clip holds a steady offset off its rest height
+    /// (the `ShoulderScore` the check reports; `docs/clean.md`).
+    pub shoulders: bool,
     /// The contact pass, when given.
     pub contact: Option<ContactOptions>,
 }
@@ -79,6 +84,7 @@ impl Default for CleanOptions {
             ground: true,
             lock: true,
             hold: true,
+            shoulders: true,
             // Off by default: on the game's 31 clips it took through-body
             // frames 889 -> 186 but doubled back-and-forth and added wrist
             // turns past their limits (docs/archive/log.md, 2026-11-13).
@@ -108,6 +114,12 @@ pub struct CleanReport {
     pub belt_mps: f64,
     /// ...and the furthest the hips moved to ride over them, metres.
     pub ride_max_m: f64,
+    /// A shoulder the clip held off its rest height: how far it was
+    /// (metres at reference height, per side, before the pass) and how far
+    /// the clavicle was turned to level it (degrees).
+    pub shoulder_l_m: f64,
+    pub shoulder_r_m: f64,
+    pub shoulder_fix_deg: f64,
     pub contact: Option<ClipContact>,
 }
 
@@ -138,6 +150,14 @@ impl CleanReport {
                 Json::num((self.belt_mps * 1000.0).round() / 1000.0),
             ));
             f.push(("ride_max_cm", cm(self.ride_max_m)));
+        }
+        if self.shoulder_fix_deg != 0.0 {
+            f.push(("shoulder_l_cm", cm(self.shoulder_l_m)));
+            f.push(("shoulder_r_cm", cm(self.shoulder_r_m)));
+            f.push((
+                "shoulder_fix_deg",
+                Json::num((self.shoulder_fix_deg * 10.0).round() / 10.0),
+            ));
         }
         if let Some(c) = &self.contact {
             f.push(("contact", c.to_json()));
@@ -444,7 +464,14 @@ pub fn clean_clip(
         rep.lock_frames = changed.iter().filter(|c| **c).count();
     }
 
-    // 4. Arms out of the body.
+    // 4. A shoulder held off its rest height (§5): the `ShoulderScore`
+    // `motion check` reports, levelled at the clavicle with the arm's own
+    // world rotation kept.
+    if opts.shoulders {
+        level_shoulders(rig, map, frames, k, &mut rep);
+    }
+
+    // 5. Arms out of the body.
     if let (Some(b), Some(o)) = (body, &opts.contact) {
         rep.contact = Some(crate::contact::fix_clip(b, rig, frames, times, name, o));
     }
@@ -703,6 +730,169 @@ fn belt_ride(
 
 fn flat(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z)
+}
+
+/// Median (0 for none); sorts `v`.
+fn median(v: &mut [f64]) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(f64::total_cmp);
+    let m = v.len() / 2;
+    if v.len() % 2 == 1 {
+        v[m]
+    } else {
+        0.5 * (v[m - 1] + v[m])
+    }
+}
+
+/// Level a shoulder the clip holds a steady offset off its rest height
+/// (the `ShoulderScore` `motion check` reports; §5 in `docs/clean.md`).
+///
+/// Per side, the upper-arm joint's height in the chest bone's frame
+/// (`DEF-spine.003`) against its rest height there; the clip's median
+/// offset each side, scaled by `k` to metres at reference height. When the
+/// clip is scored as holding a shoulder off rest (the same rule as the
+/// check: median past `SHOULDER_DROP_M` and the side past it on more than
+/// `SHOULDER_STEADY_SHARE` of frames), the clavicle is turned about the
+/// chest's lateral axis on every frame so that the upper-arm joint moves
+/// back to rest height by that median, and the upper arm is turned back by
+/// the same amount so the arm's own world rotation (the clip's pose) is
+/// unchanged; only the shoulder joint's height changes. A shrug inside a
+/// pose keeps its shape: the same height shift is applied on every frame.
+fn level_shoulders(
+    rig: &Rig,
+    map: &Mapping,
+    frames: &mut [Vec<Option<Trs>>],
+    k: f64,
+    rep: &mut CleanReport,
+) {
+    let Some(chest) = map.node_of("DEF-spine.003") else {
+        return;
+    };
+    let n = frames.len();
+    if n == 0 {
+        return;
+    }
+    // The chest-lateral axis in the chest frame: the frame's own Y is the
+    // bone's up, so the left-right axis is (0, 1, 0) x the arm vector.
+    struct Side {
+        name: &'static str,
+        clav: usize,
+        upper: usize,
+        off_m: Vec<f64>,
+        median_m: f64,
+    }
+    let mut sides: Vec<Side> = Vec::new();
+    let rest_inv = rig.rest_world[chest].inverse();
+    for s in ["L", "R"] {
+        let (Some(clav), Some(upper)) = (
+            map.node_of(&format!("DEF-shoulder.{s}")),
+            map.node_of(&format!("DEF-upper_arm.{s}")),
+        ) else {
+            continue;
+        };
+        if rig.parent[clav] != Some(chest) || rig.parent[upper] != Some(clav) {
+            continue;
+        }
+        let Some(rest_inv) = rest_inv else { continue };
+        let rest_y = rest_inv.apply(rig.rest_world[upper].t).y;
+        let mut off_m = Vec::with_capacity(n);
+        for fr in frames.iter() {
+            let w = rig.world(fr);
+            let Some(inv) = w[chest].inverse() else {
+                continue;
+            };
+            off_m.push((inv.apply(w[upper].t).y - rest_y) / k);
+        }
+        let mut v = off_m.clone();
+        let median_m = median(&mut v);
+        sides.push(Side {
+            name: s,
+            clav,
+            upper,
+            off_m,
+            median_m,
+        });
+    }
+    if sides.is_empty() {
+        return;
+    }
+    // Steady share, as the check scores it: the share of frames the worse
+    // side sits past SHOULDER_DROP_M, and a clip that fails holds *both* a
+    // side's median and that share past the thresholds.
+    let mut steady_share = 0.0f64;
+    for s in &sides {
+        if s.off_m.is_empty() {
+            continue;
+        }
+        let held = s.off_m.iter().filter(|o| o.abs() > SHOULDER_DROP_M).count() as f64
+            / s.off_m.len() as f64;
+        steady_share = steady_share.max(held);
+    }
+    let any_med = sides.iter().any(|s| s.median_m.abs() > SHOULDER_DROP_M);
+    if !(steady_share > SHOULDER_STEADY_SHARE && any_med) {
+        return;
+    }
+    for s in &sides {
+        if s.name == "L" {
+            rep.shoulder_l_m = s.median_m;
+        } else {
+            rep.shoulder_r_m = s.median_m;
+        }
+    }
+    let mut max_deg = 0.0f64;
+    for fr in frames.iter_mut() {
+        // Apply one side, then recompute the world for the next (the
+        // sides hang off the chest independently).
+        let mut w = rig.world(fr);
+        for s in &sides {
+            if s.median_m.abs() <= SHOULDER_DROP_M {
+                continue;
+            }
+            let c_rot = w[chest].rotation();
+            let s_head = w[s.clav].t;
+            let u_head = w[s.upper].t;
+            let v_c = c_rot.conj().rotate_vec(u_head - s_head);
+            let h = (v_c.x * v_c.x + v_c.z * v_c.z).sqrt();
+            let y0 = v_c.y;
+            if h < 1e-6 || y0.abs() < 1e-6 {
+                continue;
+            }
+            // Height in the chest frame to take out: the median offset
+            // (metres at reference height -> world metres).
+            let delta = -s.median_m * k;
+            // A rotation about a lateral axis keeps |v| and h: it cannot
+            // raise the joint past its mirror (level). y1 is the height
+            // that leaves the joint back at its rest height.
+            let y1 = (y0 + delta).clamp(-y0.abs(), y0.abs());
+            let a0 = detmath::atan2(y0, h);
+            let a1 = detmath::atan2(y1, h);
+            let theta = a0 - a1;
+            if theta.abs() < 1e-9 {
+                continue;
+            }
+            let axis_c = Vec3::new(0.0, 1.0, 0.0).cross(v_c).normalized();
+            let r_chest = Quat::from_axis_angle(axis_c, theta);
+            // Clavicle: premultiply its local rotation (parent frame is the
+            // chest's frame).
+            let mut l_clav = fr[s.clav].unwrap_or(rig.rest[s.clav]);
+            let old_world = w[s.clav].rotation();
+            let r_world = c_rot.mul(r_chest).mul(c_rot.conj());
+            let clav_world = r_world.mul(old_world);
+            l_clav.r = canonical_quat(r_chest.mul(l_clav.r));
+            fr[s.clav] = Some(l_clav);
+            // Upper arm: keep its world rotation (the pose), so its local
+            // rotation is taken under the clavicle's new world.
+            let mut l_up = fr[s.upper].unwrap_or(rig.rest[s.upper]);
+            let up_world = w[s.upper].rotation();
+            l_up.r = canonical_quat(clav_world.conj().mul(up_world));
+            fr[s.upper] = Some(l_up);
+            w = rig.world(fr);
+            max_deg = max_deg.max(theta.to_degrees().abs());
+        }
+    }
+    rep.shoulder_fix_deg = max_deg;
 }
 
 /// Nodes a cleaned clip writes: everything it animated, plus the hips,

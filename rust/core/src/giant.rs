@@ -1097,6 +1097,7 @@ pub fn giant_glb(
                 ground: !effective_pin_pelvis,
                 lock: true,
                 hold: false,
+                shoulders: false,
                 contact: None,
             };
             for _ in 0..2 {

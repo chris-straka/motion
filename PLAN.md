@@ -263,6 +263,15 @@ foot paths are the same.
    of its 32 clips (the clips made for other characters and the ten made
    from video; one hit clip 3.3 cm low on both sides throughout). `clean`
    does not touch clavicles. Poses, or what is left of the fault in 6?
+   **Measured and fixed 2026-12-19 (`clean` §4, `gates/motion-15/gate.sh`):**
+   on the current 32-clip file 12 clips are >=2 cm off and 7 fail (4
+   video-made, 3 library); the video clips' GEM-X SOMA sources hold the
+   same 0.6-3.5 cm low (within 0.2 cm), and the library's own skeleton
+   holds the 17 other-skeleton clips +4.5..+9.8 cm high (source pose, not
+   item 6: re-baking with today's `animate` gives 17 fails). `clean` now
+   levels a held shoulder by turning the clavicle about the chest's
+   lateral axis with the arm's world rotation kept: fails 7 -> 0, through-
+   body 682 -> 671, everything else unchanged.
 8. `motion check` has no shoulder measure (joint height in the chest's
    frame against rest, steady over a clip). Adding one adds a gate.
    **Landed 2026-12-19 (`ShoulderScore`, `gates/motion-14/gate.sh`):**
