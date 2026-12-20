@@ -788,3 +788,43 @@ commit after it.
   library as render source (GEM-X reads it as a traveling walk; pose 20.9 deg,
   IoU 0.0). GPU GEM-X crashed at export on a scale57 assertion under GPU
   contention; CPU ran clean (15m42s). Numbers in `docs/measurements.md`.
+
+## 2026-12-19: motion-9 measured on the cast's creature rigs; shoulder measure (motion-14); clean 30 fps vs 24-key clips
+
+- **motion-9 measured on the game's creature skeletons** (38 creature rigs
+  here, 13 four-legged, read by `creature-rig check`): before, 18 of the 25
+  non-four-legged bodies got a `walk` from `creature-clips`; the 7 that did
+  not were 3 two-legged bodies with a stray floor limb (a hand the profile
+  took for a foot), 3 legless bodies with a one-bone stub it took for a
+  foot, and 1 many-limbed one. `anybody::walk_stride` now walks on one
+  mirror pair when at most one other limb touches the floor, drops one-bone
+  stubs (the body is legless and takes the S-wave), and still refuses a
+  quadruped (two floor pairs, however splayed). After: **22 of 25** get
+  clips, and all 22 pass the creature exam (`creature_gates.py` idle/walk +
+  attack); quadrupeds unchanged (1 of 13, `furrow_beast`, already so).
+  Still refused: `upriver_rooted` (2 legs + 2 arms all down),
+  `thread_crawler` (4 floor limbs in two pairs), `councillor_c` (a neck
+  chain read as the one leg). Three new known-answer tests in
+  `anybody.rs`; the motion-9 gate stays green.
+- **Shoulder measure (`ShoulderScore`, motion-14, PLAN item 8)**: per clip,
+  the upper-arm joint's height in the chest bone's frame against rest on
+  each side, the median offset (`l_cm`, `r_cm`), the worst frame and the
+  share of frames past 1.5 cm off rest; `fails` when a side is past 1.5 cm
+  on both its median and more than 80% of the frames (a steady droop, not
+  a shrug in one pose). JSON `shoulders`, a text-table line, and the doc
+  in `docs/motion-check.md`; known-answer test in `motion_check.rs` (still
+  clip 0 cm; clavicle 20 deg down on all frames -> 4.4 cm, steady 100%,
+  passes when only 4 of 20 frames). Gate `gates/motion-14/gate.sh`: the
+  fixture walk reads at rest, a planted copy (shoulder channel added, 20
+  deg down) fails side L steady, the Rust test passes, `carbon.sh` passes.
+  Measured on the cast: the hero's old 24-key file (31 clips) fails 17
+  (medians up to 8.7 cm low); the hero's 32-clip 30 fps file fails 7 of 32
+  (max 4.0 cm).
+- **clean at 30 fps against the hero's 24-keyed clips (PLAN item 5)**:
+  answered, no change. `motion check` samples at 30 fps whatever the key
+  rate; the game's own `sample()` resamples onto its 24 fps grid. Clean's
+  resample preserves clip length exactly (max duration delta 0 over 31
+  clips of the old hero file) and leaves the summed `motion check` numbers
+  identical (`clean --no-ground --no-lock --keep-hold` vs the original:
+  skate 355.8 cm, float 749, sink 710.6 cm, plants 72, limits 262, rough
+  9.9 mm on both), so the 30 vs 24 difference is not a defect.

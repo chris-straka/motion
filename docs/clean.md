@@ -163,3 +163,32 @@ Tried and dropped: sampling `clean` at the clip's own key rate instead of
 30 a second (so untouched keys come back as they were). On the hero's
 clips it left 22 cm more slide (69.5 against 47.5 cm): plants found at 24
 keys a second are not the ones `motion check` finds at 30.
+
+**30 fps out against the hero's 24-keyed clips (PLAN item 5, measured
+2026-12-19).** Not a defect: `motion check` samples any clip at 30 fps
+whatever its key rate (`--fps` to change; the keys are interpolated), and
+the game's own `sample()` resamples a clip onto its 24 fps grid whatever
+the clip's rate (`character.rs`: `fps = 24`, `at(f) = f / 24`), seeking by
+time. So on a copy of the hero's old 24-key file (31 clips) through today's
+`clean`:
+
+- **clip length is preserved exactly** for every clip (`walk` 25 keys at 24
+  fps -> 31 keys at 30 fps, both 1.000 s; max duration delta 0 over the 31
+  clips), so timing in the game is unchanged;
+- **resampling alone changes no `motion check` total**: `clean --no-ground
+  --no-lock --keep-hold` leaves the 31 clips' summed skate, float, sink,
+  plants, limits, back-and-forth and shoulder medians identical to the
+  original (a 30 fps key sits where 24 fps had interpolated one, and
+  `motion check` interpolates the same way at its own 30 fps sampling);
+  only frame indices inside the peak-frame details shift by a frame or two.
+  Comparing `motion check` at `--fps 30` against `--fps 24` on the *same*
+  24-key file does move numbers (joint-limit frames 262 -> 206,
+  back-and-forth 9.9 -> 91.7 mm), so the measure is 30-fps-based by design;
+- real `clean` at 30 fps (ground, lock, in-place ride) drops the file's
+  totals from skate 355.8 to 156.2 cm and floating 749 to 31 frames with
+  the clip lengths unchanged.
+
+Left alone: at the game's 60 Hz playback a 30 fps clip holds each key for
+2 frames instead of the 2.5 a 24 fps grid interpolates, a 4 ms timing
+grain difference inside the 16.7 ms frame; both stay on the 24 fps grid
+after the game's own resample.

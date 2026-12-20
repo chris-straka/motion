@@ -87,6 +87,17 @@ and a giant and numbers compare across characters.
   or more (their median velocities agree within 37 deg), the clip is a
   treadmill cycle: skate is measured with the feet's positions minus the
   belt (the mean of the two medians) times time. Reported as `belt`.
+- **Shoulders** (2026-12-19, PLAN item 8). The upper-arm joint's height in
+  the chest bone's frame (`DEF-spine.003`) against its rest height there,
+  per side, per frame. Reported: the median offset each side (`l_cm`,
+  `r_cm`, negative = held low), the worst frame on either side, and the
+  share of frames the shoulder sits further than **1.5 cm** off rest at
+  1.75 m (`SHOULDER_DROP_M`). **Fails** (`shoulders.fails`) when a shoulder
+  is held past that for more than **80%** of the clip's frames and its
+  median is past it: a steady droop, not a shrug inside a pose. Why: a rig
+  check on the cast found 14 of a hero's 32 clips holding a shoulder 2-5 cm
+  low the whole length (`animate` keeps clavicles at their own rest slope;
+  `clean` does not touch them).
 - **Attacks** (clip names containing attack, slash, cut, combo, stab,
   swing, strike, punch or kick; `--attack-clips` to change): the weapon
   hand is `--weapon` (default R). The _tip_ is the blade's end when the
@@ -298,6 +309,10 @@ clear with zero contrast.
 
 `rust/core/tests/motion_check.rs`, on the procedural fixture humanoid:
 
+- a shoulder held low steadily: a still clip is at rest (0 cm, steady 0,
+  passes); the left clavicle turned 20 deg down on every frame reads the
+  left shoulder ~4.4 cm low, steady 100% of frames, side L, `fails`; the
+  same down-turn for only 4 of 20 frames is a shrug (steady 0.2, passes);
 - a still clip: two plants, no skate, no sink or float, nothing inside
   the body, zero jerk;
 - the left ankle slid 8 cm by leg IK over 20 frames: one skating plant,

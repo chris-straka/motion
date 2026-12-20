@@ -199,6 +199,22 @@ skintokens' creature route calls it after the gait ([archive/creature-route.md](
   structural walk replaced it); a wing folded up and back swung forward
   across the head (the in-plane swing replaced it); a lone limb whose foot
   the profile cut became the only striker (strikers now come in pairs).
+- **walk** (`creature-clips --clips walk`, `anybody::walk_stride`,
+  2026-12-19): a two-legged body walks on two planted feet (alternating,
+  double support, arm counter-swing); a body on nothing takes a travelling
+  lateral S-wave. A body the profile read with more than two floor chains
+  still walks on two legs when exactly **one mirror pair** of them is a leg
+  pair and **at most one** other limb touches the floor (a knuckling
+  monster's hand): that limb swings as an arm. A one-bone "leg" is a stub,
+  not a leg: the body is legless and takes the wave. Two floor pairs (a
+  quadruped, whatever its bones are named) stay with the gait and are
+  refused here. Measured on the game's 38 creature rigs (13 four-legged):
+  **22 of the 25 non-four-legged bodies get clips** (18 before the fix) and
+  all 22 pass the creature exam (`creature_gates.py`: an idle or walk and
+  an attack turn a joint past the limits); quadrupeds unchanged (1 of 13).
+  Still refused: 2 legs + 2 arms all on the floor (`upriver_rooted`), 4
+  floor limbs in two pairs (`thread_crawler`), a neck chain read as the
+  only leg (`councillor_c`).
 - Measured (`creature.sh`, gate 5 and the blind judge of gate 6): on the
   dev set every body got an idle or walk and an attack that turn a joint
   past the gate's limits; the judge saw the attack on trex, velociraptor,

@@ -1103,24 +1103,173 @@ fn walk_legless(c: &Creature, body: &Body, fps: f64) -> Result<Stride, String> {
     })
 }
 
+/// The mirror pair of leg chains on the same body bone: two chains leave one
+/// parent together, opposite sides, level. `None` when no such pair exists.
+fn is_mirror_pair(c: &Creature, a: &[usize], b: &[usize]) -> bool {
+    let left = left_of(c);
+    let up = Vec3::new(0.0, 0.0, 1.0);
+    let (ba, bb) = (&c.skeleton.bones[a[0]], &c.skeleton.bones[b[0]]);
+    let (Some(pa), Some(pb)) = (ba.parent, bb.parent) else {
+        return false;
+    };
+    if pa != pb {
+        return false;
+    }
+    let span = (ba.head - bb.head).length();
+    if span < 1e-9 {
+        return false;
+    }
+    // Mirror sides of the parent: opposite lateral sides, mid near the parent.
+    let sep = (ba.head - bb.head).dot(left);
+    if sep.abs() < 0.03 * span {
+        return false;
+    }
+    let mid = (ba.head + bb.head).scale(0.5);
+    let parent = c.skeleton.bones[pa].head;
+    let tol = 0.08 * span + 0.05 * c.height;
+    (mid - parent).dot(left).abs() <= tol
+        && (ba.head - bb.head).dot(up).abs() <= tol
+        && (ba.head - bb.head).dot(c.forward).abs() <= tol
+}
+
+/// A chain too short to be a leg: one bone is a leaf stub, not a limb.
+fn is_stub(chain: &[usize]) -> bool {
+    chain.len() < 2
+}
+
+/// Whether a chain's tip reaches the floor (its tail at or barely above the
+/// profile's ground plane, within 1% of the body's height).
+fn tip_on_floor(c: &Creature, chain: &[usize]) -> bool {
+    match chain.last() {
+        Some(&t) => c.skeleton.bones[t].tail.z - c.ground <= 0.01 * c.height,
+        None => false,
+    }
+}
+
 /// One looping locomotion cycle on the spot for a non-quadruped creature:
 /// alternating planted-foot walk for two-legged bodies (upright bipeds and
 /// hunched long-armed monsters) or a traveling sinusoidal lateral S-wave for
 /// legless bodies (serpents, wyrms, fish, cloaked spines).
+///
+/// A body read with more than two floor chains is walked on two legs only
+/// when exactly one mirror pair of them stands on the floor and no other
+/// floor-reaching limb has a mirror partner of its own (a single hand or
+/// knuckle beside two legs, a stub the profile took for a foot). An arm
+/// whose hand reaches the floor counts as a floor chain, so a quadruped
+/// (two floor pairs, whatever its bones are named) and a four-limbed
+/// knuckle-walker are refused here and left to the gait. A lone one-bone
+/// stub is not a leg: the body is legless and takes the body wave.
 pub fn walk_stride(c: &Creature, body: &Body, fps: f64) -> Result<Stride, String> {
     if !(fps > 0.0 && fps.is_finite()) {
         return Err("fps must be finite and > 0".into());
     }
     if body.legs.len() == 2 {
-        walk_biped(c, body, fps)
-    } else if body.floats || body.legs.is_empty() {
-        walk_legless(c, body, fps)
-    } else {
-        Err(format!(
-            "walk_stride supports two-legged or legless bodies; this body has {} legs",
-            body.legs.len()
-        ))
+        return walk_biped(c, body, fps);
     }
+    if body.floats || body.legs.is_empty() {
+        return walk_legless(c, body, fps);
+    }
+    // Stub "legs" are not legs. Demote them (and unhold them) so they swing.
+    let stubs: Vec<Vec<usize>> = body.legs.iter().filter(|l| is_stub(l)).cloned().collect();
+    let real_legs: Vec<Vec<usize>> = body.legs.iter().filter(|l| !is_stub(l)).cloned().collect();
+    if real_legs.is_empty() && !stubs.is_empty() {
+        let held = body.held_without(c, &stubs);
+        let legless = Body {
+            legs: Vec::new(),
+            arms: body.arms.iter().chain(stubs.iter()).cloned().collect(),
+            held,
+            ..body.clone()
+        };
+        return walk_legless(c, &legless, fps);
+    }
+    if real_legs.len() == 2 && stubs.len() == body.legs.len() - 2 {
+        // A mirror pair of legs (plus maybe stubs): walk on it.
+        if is_mirror_pair(c, &real_legs[0], &real_legs[1]) {
+            let held = body.held_without(c, &stubs);
+            let walker = Body {
+                legs: real_legs,
+                arms: body.arms.iter().chain(stubs.iter()).cloned().collect(),
+                held,
+                ..body.clone()
+            };
+            return walk_biped(c, &walker, fps);
+        }
+    }
+    // More than two real floor chains: one mirror pair may still walk if no
+    // other floor-reaching limb (arm or leg) has a mirror partner.
+    let floor_arms: Vec<&Vec<usize>> = body.arms.iter().filter(|a| tip_on_floor(c, a)).collect();
+    let mut pairs = 0usize;
+    for i in 0..real_legs.len() {
+        for j in (i + 1)..real_legs.len() {
+            if is_mirror_pair(c, &real_legs[i], &real_legs[j]) {
+                pairs += 1;
+            }
+        }
+    }
+    for i in 0..floor_arms.len() {
+        for j in (i + 1)..floor_arms.len() {
+            if is_mirror_pair(c, floor_arms[i], floor_arms[j]) {
+                pairs += 1;
+            }
+        }
+    }
+    if pairs == 1 {
+        // Exactly one mirror pair on the floor: is it a leg pair?
+        let mut leg_pair: Option<(usize, usize)> = None;
+        for i in 0..real_legs.len() {
+            for j in (i + 1)..real_legs.len() {
+                if is_mirror_pair(c, &real_legs[i], &real_legs[j]) {
+                    leg_pair = Some((i, j));
+                }
+            }
+        }
+        if let Some((i, j)) = leg_pair {
+            // The pair is the legs; at most one other limb may touch the
+            // floor (a single hand or knuckle beside two legs). Two or more
+            // is a quadruped's front pair (or a four-limb knuckle-walker),
+            // however splayed its bones.
+            let mut others: Vec<Vec<usize>> = Vec::new();
+            for (k, l) in real_legs.iter().enumerate() {
+                if k != i && k != j {
+                    others.push(l.clone());
+                }
+            }
+            for a in &floor_arms {
+                others.push((*a).clone());
+            }
+            if others.len() <= 1 {
+                let mut legs = vec![real_legs[i].clone(), real_legs[j].clone()];
+                legs.sort_by(|a, b| {
+                    let tip = |ch: &Vec<usize>| {
+                        ch.last()
+                            .map_or(0.0, |&t| c.skeleton.bones[t].tail.dot(left_of(c)))
+                    };
+                    tip(b).total_cmp(&tip(a)).then(a[0].cmp(&b[0]))
+                });
+                let demoted: Vec<Vec<usize>> = others;
+                let held = body.held_without(c, &demoted);
+                let mut arms: Vec<Vec<usize>> = body
+                    .arms
+                    .iter()
+                    .filter(|a| !demoted.iter().any(|d| d[0] == a[0]))
+                    .cloned()
+                    .collect();
+                arms.extend(demoted.iter().cloned());
+                arms.extend(stubs.iter().cloned());
+                let walker = Body {
+                    legs,
+                    arms,
+                    held,
+                    ..body.clone()
+                };
+                return walk_biped(c, &walker, fps);
+            }
+        }
+    }
+    Err(format!(
+        "walk_stride supports two-legged or legless bodies; this body has {} legs",
+        body.legs.len()
+    ))
 }
 
 #[cfg(test)]
@@ -1724,6 +1873,72 @@ mod tests {
             corr < 0.0,
             "arm should counter-swing ipsilateral leg: {corr}"
         );
+    }
+
+    #[test]
+    fn a_leg_stub_is_not_a_leg_and_the_body_takes_the_wave() {
+        // A legless body whose profile took one stray leaf bone on its side
+        // for a foot: a one-bone "leg" swings with the arms and the body
+        // still undulates.
+        let mut c = serpent(false);
+        let b = read(&c);
+        assert_eq!(b.legs.len(), 0, "{:?}", b);
+        let host = b.front[2];
+        // A leaf bone sticking out sideways, its tail on the floor.
+        let idx = c.skeleton.len();
+        c.skeleton.bones.push(Bone {
+            name: "stray".into(),
+            parent: Some(host),
+            head: c.skeleton.bones[host].head,
+            tail: Vec3::new(0.4, c.skeleton.bones[host].head.y, 0.0),
+        });
+        c.feet = vec![idx];
+        let b = read(&c);
+        assert_eq!(
+            b.legs.len(),
+            1,
+            "the stray bone should read as one leg: {:?}",
+            b
+        );
+        assert_eq!(b.legs[0].len(), 1);
+        let s = walk_stride(&c, &b, 24.0).expect("a one-bone stub is not a leg");
+        assert!(s.clip.frames.len() >= 16);
+        assert_bone_lengths_preserved(&c, &s.clip);
+    }
+
+    #[test]
+    fn a_pair_of_legs_with_one_hand_on_the_floor_walks_a_pair_of_legs() {
+        // A knuckling two-legged monster: two legs on the floor and one hand
+        // also touching it (the profile read that hand as a third leg). The
+        // legs pair, the hand does not: it is walked on the legs and the
+        // hand swings.
+        let c0 = hunched_monster();
+        let mut c = c0.clone();
+        let hand_l = c.skeleton.index("hand.L").unwrap();
+        // Put hand.L's tail on the floor so the profile takes it for a foot.
+        let mut bones = c.skeleton.bones.clone();
+        bones[hand_l].tail.z = 0.0;
+        c.skeleton = Skeleton { bones };
+        c.feet = vec![
+            c.skeleton.index("foot.L").unwrap(),
+            c.skeleton.index("foot.R").unwrap(),
+            hand_l,
+        ];
+        let b = read(&c);
+        assert_eq!(b.legs.len(), 3, "{:?}", b);
+        let s = walk_stride(&c, &b, 24.0).expect("one loose hand beside a leg pair should walk");
+        assert!(s.clip.frames.len() >= 16);
+        assert_bone_lengths_preserved(&c, &s.clip);
+    }
+
+    #[test]
+    fn a_four_legged_body_is_still_refused_by_walk_stride() {
+        // Two mirror pairs on the floor (a quadruped, whatever its bones are
+        // named) stays with the gait: the fallback must not walk it on two.
+        let kw = knuckle_walker();
+        let b = read(&kw);
+        assert_eq!(b.legs.len(), 4, "{:?}", b);
+        assert!(walk_stride(&kw, &b, 24.0).is_err());
     }
 
     #[test]

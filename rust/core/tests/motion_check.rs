@@ -728,3 +728,56 @@ fn a_knee_bends_with_its_foot_whatever_the_thigh_twist() {
     let l = score(&s, "idle", &times(n), &frames, false).limits;
     assert!(!l.joints.iter().any(|j| j.starts_with("knee")), "{l:?}");
 }
+
+#[test]
+fn a_shoulder_held_low_steadily_is_reported_and_a_still_clip_is_clear() {
+    // Still clip: both shoulders sit at their rest height in the chest's
+    // frame, so nothing is held off rest.
+    let s = subject();
+    let rig = &s.rig;
+    let n = 20;
+    let c = score(&s, "idle", &times(n), &still(rig, n), false);
+    assert!(!c.shoulders.fails, "{:?}", c.shoulders);
+    assert!(c.shoulders.worst_m < 1e-9, "{:?}", c.shoulders);
+    assert_eq!(c.shoulders.steady_share, 0.0);
+    assert!(c.shoulders.l_m.abs() < 1e-9 && c.shoulders.r_m.abs() < 1e-9);
+
+    // The left clavicle turned 20 degrees down (about the forward axis) on
+    // every frame: the left shoulder sits a steady 0.13 * sin 20 deg =
+    // 4.4 cm low for the whole clip -> reported, failing, L side.
+    let clav = rig.find("DEF-shoulder.L").unwrap();
+    let fwd = motion_core::animate::forward(rig, &s.map);
+    // Turned down: the sign is the one that lowers the shoulder joint.
+    let probe = Quat::from_axis_angle(fwd, 20f64.to_radians());
+    let mut p_fr = still(rig, 1);
+    p_fr[0][clav] = Some(turned(rig, clav, probe));
+    let sign = if score(&s, "idle", &times(1), &p_fr, false).shoulders.l_m < 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let turn = Quat::from_axis_angle(fwd, sign * 20f64.to_radians());
+    let mut frames = still(rig, n);
+    for fr in frames.iter_mut() {
+        fr[clav] = Some(turned(rig, clav, turn));
+    }
+    let c = score(&s, "idle", &times(n), &frames, false);
+    let sh = &c.shoulders;
+    assert!(sh.fails, "{sh:?}");
+    assert_eq!(sh.steady_side, "L", "{sh:?}");
+    assert_eq!(sh.steady_share, 1.0, "{sh:?}");
+    assert!(sh.l_m < -0.03 && sh.l_m > -0.06, "{sh:?}");
+    assert!((sh.r_m).abs() < 0.01, "{sh:?}");
+    assert_eq!(sh.worst_side, "L", "{sh:?}");
+
+    // The same shrug for only 4 of 20 frames (a pose inside the clip, not a
+    // held fault): the steady share is 0.2, under the bar, so it passes.
+    let mut brief = still(rig, n);
+    for fr in brief.iter_mut().take(4) {
+        fr[clav] = Some(turned(rig, clav, turn));
+    }
+    let c = score(&s, "idle", &times(n), &brief, false);
+    assert!(!c.shoulders.fails, "{:?}", c.shoulders);
+    assert!((c.shoulders.steady_share - 0.2).abs() < 1e-9);
+    assert!(c.shoulders.worst_m > 0.03, "{:?}", c.shoulders);
+}

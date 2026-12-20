@@ -162,7 +162,7 @@ corrects them, and the IK solves each limb with its own lengths.
 | motion-6 forearm roll                      | landed (`335da4b`), 80 deg                        | Applies to all 45 humanoids: none has a forearm twist helper.                                                                                                                                                                                                                                                                                                                        |
 | motion-7 giant pass                        | landed (`42f6a74`)                                | Applies. Checked on the hero's clips at k=4 (below); one defect fixed (an in-place walk slid 45.8 cm under the default timing).                                                                                                                                                                                                                                                      |
 | motion-8 pro bench held-out                | landed (`b2270cd`, `3cf2c1e`)                     | Applies as is. The cast bench (`tools/bench/cast_bench.py`) is the same idea on the game's own rigs.                                                                                                                                                                                                                                                                                 |
-| motion-9 creatures that aren't four-legged | landed (`8add1aa`)                                | Applies (36 creature skeletons). Not looked at here.                                                                                                                                                                                                                                                                                                                                 |
+| motion-9 creatures that aren't four-legged | landed (`8add1aa`) + measured 2026-12-19: 22 of 25 non-four-legged get clips; 3 fixed | Applies (36 creature skeletons in the game; 38 creature rigs present here, 13 four-legged). Measured on them: before the fix 18 of the 25 non-four-legged bodies got a `walk` (`creature-clips` refused 7: 3 two-legged with a stray floor limb, 3 legless with a one-bone stub the profile took for a foot, 1 many-limbed). `walk_stride` now walks on one mirror pair when at most one other limb touches the floor (2-legged knucklers), drops one-bone stubs (legless takes the wave) and leaves real quadrupeds (two floor pairs) refused: **22 of 25** get clips, all 22 pass the creature exam (`creature_gates.py`: idle/walk and attack), quadrupeds unchanged (1 of 13, `furrow_beast`, already so). Still refused: `upriver_rooted` (2 legs + 2 arms all on the floor), `thread_crawler` (4 floor limbs, two per pair), `councillor_c` (a neck chain read as the one leg). |
 | motion-10 video in, scored clip out        | landed 2026-12-19: round-trip gate passes         | Applies, and it is where today's worst clips came from: the hero's ten video-made clips were put on with `animate --no-pin --no-contact` and slid 36-51 cm on the attacks. Through `clean` they slide 0. The route should end in `animate` and `clean`. Round trip on the UAL mannequin (`tools/bench/video_roundtrip.py`, gate `gates/motion-10/gate.sh`): pose 13.3 deg (<= 15), plants IoU 0.778 (>= 0.75); GEM-X hovers the feet up to 4.8 cm, so the extracted motion is grounded before `animate --clean`. |
 | motion-11 video-model terms                | landed (`fe72a84`)                                | Applies as is.                                                                                                                                                                                                                                                                                                                                                                       |
 | motion-12 code health                      | landed (`ee69089`)                                | Applies as is.                                                                                                                                                                                                                                                                                                                                                                       |
@@ -250,6 +250,11 @@ foot paths are the same.
 4. `clean --contact` on the hero (limb-in-body 682 -> 55 frames,
    back-and-forth 5.04 -> 7.09 mm): take it or not, by eye.
 5. `clean` writes clips at 30 a second; the hero's were keyed at 24.
+   **Answered 2026-12-19 (measured, `docs/clean.md`): no change needed.**
+   Clip length is preserved exactly (max duration delta 0 over 31 clips),
+   resampling alone moves no summed `motion check` number, and the game's
+   own `sample()` resamples onto its 24 fps grid anyway. See item 5's
+   measurement in `docs/clean.md`.
 6. Clavicles at their own rest slope: level shoulders on every rig, against
    more frames with a hand in the torso on some broad bodies in the 17
    clips made on other skeletons (above). By eye, in game light; going
@@ -260,6 +265,11 @@ foot paths are the same.
    does not touch clavicles. Poses, or what is left of the fault in 6?
 8. `motion check` has no shoulder measure (joint height in the chest's
    frame against rest, steady over a clip). Adding one adds a gate.
+   **Landed 2026-12-19 (`ShoulderScore`, `gates/motion-14/gate.sh`):**
+   median offset each side, worst frame, steady share (`> 1.5 cm` off rest
+   on both median and `> 80%` of frames fails). On the hero's old 24-key
+   file it fails 17 of 31 clips (medians to 8.7 cm low); on the 30 fps
+   32-clip 30 fps file, 7 of 32 (max 4.0 cm).
 9. The 11 rigs with no finger joints cannot close a hand. Finger joints
    are a rig matter (the rig route), not a clip one.
 

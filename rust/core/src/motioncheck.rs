@@ -184,6 +184,10 @@ pub struct Subject {
     torso: Vec<usize>,
     /// Limb points that should read apart from the torso.
     limbs: Vec<usize>,
+    /// The chest bone whose frame the shoulder measure reads from
+    /// (DEF-spine.003), and each upper-arm joint per side.
+    shoulder_chest: Option<usize>,
+    shoulders: Vec<(String, usize)>,
 }
 
 /// A hinge joint (knee, elbow): bend about one axis fixed in the upper
@@ -387,6 +391,14 @@ impl Subject {
                 }
             }
         }
+        let shoulder_chest = map.node_of("DEF-spine.003");
+        let shoulders: Vec<(String, usize)> = ["L", "R"]
+            .iter()
+            .filter_map(|s| {
+                map.node_of(&format!("DEF-upper_arm.{s}"))
+                    .map(|n| (s.to_string(), n))
+            })
+            .collect();
         Ok(Subject {
             k: height / REF_HEIGHT,
             rig,
@@ -405,6 +417,8 @@ impl Subject {
             probes,
             torso,
             limbs,
+            shoulder_chest,
+            shoulders,
         })
     }
 }
@@ -558,6 +572,54 @@ pub struct AttackScore {
     pub root_reach_m: f64,
 }
 
+/// A shoulder held off its rest height in the chest's frame, steady over a
+/// clip (2026-12-19, PLAN item 8): the upper-arm joint's height in the
+/// chest bone's frame against where it sits at rest, per side, over the
+/// frames the clip stands or moves (every frame; a clip that never moves a
+/// clavicle should hold both shoulders level). The fault a rig check found
+/// on the cast: 14 of a hero's 32 clips held a shoulder a steady 2-5 cm low
+/// the whole length (4.8 cm median on the tune rigs before `animate` kept
+/// clavicles at their own rest slope). Not a per-frame limit: a shrug in
+/// one pose is motion (the `torso` cap covers a joint turned too far), so
+/// the clip is scored by its **steady** share, the frames within
+/// `SHOULDER_DROP_M` of the clip's median offset on both sides, and a clip
+/// that *holds* a shoulder off rest fails when its median is past
+/// `SHOULDER_DROP_M` **and** it holds it for most of the clip.
+///
+/// Numbers are at the reference 1.75 m body (scaled by `k` like the rest).
+pub const SHOULDER_DROP_M: f64 = 0.015;
+/// Frames a shoulder must sit past `SHOULDER_DROP_M` for the clip to fail
+/// (its median and at least this share of frames).
+pub const SHOULDER_STEADY_SHARE: f64 = 0.8;
+
+#[derive(Clone, Debug, Default)]
+pub struct ShoulderScore {
+    /// Per side ("L", "R"), the median over the clip's frames of the
+    /// upper-arm joint's height in the chest's frame above its rest height,
+    /// metres at reference height (negative = held low, positive = high).
+    pub l_m: f64,
+    pub r_m: f64,
+    /// Worst frame (furthest from rest) on either side, metres, which side
+    /// and when; the steady share with it.
+    pub worst_m: f64,
+    pub worst_side: String,
+    pub worst_frame: usize,
+    /// Share of frames (the worse side) where the shoulder sits past
+    /// `SHOULDER_DROP_M`, and which side.
+    pub steady_share: f64,
+    pub steady_side: String,
+    /// `true` when a shoulder is held past `SHOULDER_DROP_M` for
+    /// `SHOULDER_STEADY_SHARE` of the clip (the steady droop, not a shrug
+    /// inside a pose).
+    pub fails: bool,
+}
+
+impl ShoulderScore {
+    pub fn worst_m(&self) -> f64 {
+        self.l_m.abs().max(self.r_m.abs())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ClipScore {
     pub name: String,
@@ -574,6 +636,8 @@ pub struct ClipScore {
     pub rough: Vec<RoughScore>,
     pub limits: LimitScore,
     pub read: ReadScore,
+    /// Shoulder height against its rest in the chest's frame (PLAN item 8).
+    pub shoulders: ShoulderScore,
     pub attack: Option<AttackScore>,
     /// Readability at the game camera (`readcam`), when asked for.
     pub read_cam: Option<crate::readcam::ReadCam>,
@@ -1133,6 +1197,64 @@ pub fn score(
         }
     };
 
+    // Shoulders: the upper-arm joint's height in the chest bone's frame,
+    // against its rest height there (PLAN item 8).
+    let shoulders = {
+        let mut sc = ShoulderScore::default();
+        if let Some(chest) = subject.shoulder_chest {
+            // Height of a joint in the chest bone's frame on one world pose
+            // (the rest pose is `rig.rest_world`).
+            let chest_y = |w: &[Affine], joint: usize| -> Option<f64> {
+                w.get(chest)
+                    .and_then(|c| c.inverse())
+                    .map(|inv| inv.apply(w[joint].t).y)
+            };
+            let mut sides: Vec<(String, Vec<f64>)> = Vec::new();
+            for (side, joint) in &subject.shoulders {
+                let Some(rest_y) = chest_y(&rig.rest_world, *joint) else {
+                    continue;
+                };
+                let hs: Vec<f64> = (0..n)
+                    .map(|f| chest_y(&world[f], *joint).map_or(0.0, |y| (y - rest_y) / k))
+                    .collect();
+                sides.push((side.clone(), hs));
+            }
+            // Steady share per side: frames where the shoulder sits past
+            // SHOULDER_DROP_M off rest (a shrug in a pose is a few frames,
+            // not most of the clip).
+            for (side, hs) in &sides {
+                let held = if n > 0 {
+                    hs.iter().filter(|h| h.abs() > SHOULDER_DROP_M).count() as f64 / n as f64
+                } else {
+                    0.0
+                };
+                if held > sc.steady_share {
+                    sc.steady_share = held;
+                    sc.steady_side = side.clone();
+                }
+                for (f, h) in hs.iter().enumerate() {
+                    if h.abs() > sc.worst_m {
+                        sc.worst_m = h.abs();
+                        sc.worst_side = side.clone();
+                        sc.worst_frame = f;
+                    }
+                }
+            }
+            let med: Vec<f64> = sides
+                .iter()
+                .map(|(_, hs)| {
+                    let mut v = hs.clone();
+                    median(&mut v)
+                })
+                .collect();
+            sc.l_m = med.first().copied().unwrap_or(0.0);
+            sc.r_m = med.get(1).copied().unwrap_or(0.0);
+            sc.fails = sc.steady_share > SHOULDER_STEADY_SHARE
+                && med.iter().any(|m| m.abs() > SHOULDER_DROP_M);
+        }
+        sc
+    };
+
     // Attack.
     let attack = if attack && n >= 3 {
         let side = subject
@@ -1216,6 +1338,7 @@ pub fn score(
         rough,
         limits,
         read,
+        shoulders,
         attack,
         read_cam: None,
     }
@@ -1524,6 +1647,20 @@ impl ClipScore {
                 ("contrast_deg", Json::num(r(self.read.contrast_deg, 1))),
             ]),
         ));
+        let sh = &self.shoulders;
+        fields.push((
+            "shoulders",
+            Json::obj(vec![
+                ("l_cm", cm(sh.l_m)),
+                ("r_cm", cm(sh.r_m)),
+                ("worst_cm", cm(sh.worst_m)),
+                ("worst_side", Json::str(&sh.worst_side)),
+                ("worst_frame", Json::num(sh.worst_frame as f64)),
+                ("steady_share", Json::num(r(sh.steady_share, 3))),
+                ("steady_side", Json::str(&sh.steady_side)),
+                ("fails", Json::Bool(sh.fails)),
+            ]),
+        ));
         if let Some(a) = &self.attack {
             fields.push((
                 "attack",
@@ -1684,6 +1821,18 @@ impl ClipScore {
             } else {
                 String::new()
             }
+        ));
+        let sh = &self.shoulders;
+        s.push_str(&format!(
+            "{:<18} shoulders L {:>+5.1} R {:>+5.1} cm (worst {:>4.1} cm {})  steady {:>4.0}% of frames{}  {}\n",
+            "",
+            sh.l_m * 100.0,
+            sh.r_m * 100.0,
+            sh.worst_m * 100.0,
+            if sh.worst_side.is_empty() { "-" } else { sh.worst_side.as_str() },
+            sh.steady_share * 100.0,
+            if sh.steady_side.is_empty() { String::new() } else { format!(" {}", sh.steady_side) },
+            if sh.fails { "FAIL shoulder held off rest" } else { "ok" }
         ));
         if let Some(a) = &self.attack {
             s.push_str(&format!(
