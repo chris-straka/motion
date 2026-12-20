@@ -22,19 +22,46 @@ Measured 2026-12-19 (the game's 32-clip hero file, 2 m): 12 clips medians >= 2 c
 So the fault is the source's steady clavicle pose in both routes; neither
 `animate` nor `clean` may level a static pose (item 6 is owner-call).
 
-Fix here: `clean` levels a shoulder the clip holds a steady offset off
-rest — the check's own rule (median past 1.5 cm and that side past it on
-more than 80% of frames) — by turning the clavicle about the chest's
-lateral axis on every frame, and turning the upper arm back so the arm's
-own world rotation (the clip's pose) is unchanged. Only the shoulder
-joint's height moves. Report: `shoulder_l_cm`, `shoulder_r_cm`,
-`shoulder_fix_deg`; `--no-shoulders` opts out.
+Fix here: `clean` levels a shoulder the clip holds a steady 2-5 cm **low**
+— same-side, signed evidence: that side's own median past 1.5 cm below rest
+and that same side below rest past 1.5 cm on more than 80% of the clip's
+frames (the check's `fails` pools the sides and counts an absolute share; a
+pass must not) — by turning the clavicle about the chest's lateral axis on
+every frame, and turning the upper arm back so the arm's own world rotation
+(the clip's pose) is unchanged. Only the shoulder joint's height moves.
+Report: `shoulder_l_cm`, `shoulder_r_cm`, `shoulder_fix_deg`;
+`--no-shoulders` opts out. Known-answer test covers: held low (levelled to
+< 0.5 cm, arm world rotation 1e-6), held high (alone), a shrug (4 of 20
+frames; alone), a shoulder swinging across rest (low on 14 of 20; alone),
+and the asymmetric pair in both directions (steady high one side, transient
+low the other; both left alone though the check fails the clip).
+
+Why low only (cast bench, `cast_bench.py compare`, config clean, 17 rigs):
+on the shared library the failing clips are all held *high* by the
+source's other-skeleton clavicle (+4.5..+9.8 cm); levelling those took
+limb-in-body frames up on 17 of 17 rigs (9.7 -> 17.4% tune, 14.8 -> 24.6%
+held-out) — the same trade item 6 recorded for the clavicle rest change —
+and `worst shoulder median` went 7.2 -> 1.5 cm tune with no other measure
+improving. Tried and dropped: re-aiming the arm at the clip's wrist with
+two-bone IK after the shoulder move (limb-in-body 9.7 -> 47.6% tune,
+past-limit frames 22.5 -> 60.9%, all 6 tune rigs worse). The high-held
+library clips are a source-pose matter. On the shared library the pass
+changes nothing (`cast_bench.py compare`, tune 6 rigs: 0/0 on every row,
+limb-in-body 9.7 -> 9.7%), so the bench's clean config stays at the old
+baseline.
 
 Measured on the hero (`clean`, before -> after, `motion check` sums):
-shoulder fails 7 -> 0, worst shoulder median 4.0 -> 3.2 cm (the fixed
-clips 0.0 cm), through-body mesh frames 682 -> 671, skate 47.5 -> 48.1 cm,
-float 145 -> 145, sink 0 -> 0, joint-limit frames 201 -> 201, back-and-
-forth 9.7 -> 9.9 mm.
+shoulder fails 7 -> 2, worst shoulder median 4.0 -> 3.3 cm, through-body
+mesh frames 682 -> 681, skate 47.5 -> 48.1 cm, float 145 -> 145, sink
+0 -> 0, joint-limit frames 201 -> 201, back-and-forth 9.7 -> 9.8 mm.
+Six clips have a side levelled (`enemy-death` 17 deg, `enemy-hit` 13,
+`attack_2` 9, `death` 13.4, `hit` 9.1, `land` 8.2); five of the seven
+failing clips now pass, and two still fail and are **excluded with their
+numbers**: `death` L −2.0 cm median (63.8% of frames below −1.5 cm; it is
+−2..−3 cm for the first 30 of 47 frames and rises to +4 cm at the end; R
+was levelled), and `quirin-death` R −3.3 cm (76.7%; L −1.8 cm, 60.0%) —
+shoulders that sit low most of the clip but swing across rest, not a
+sustained signed drop.
 
 ## Gate
 

@@ -408,6 +408,108 @@ fn a_shoulder_held_off_rest_is_leveled_without_moving_the_arm() {
             arm_after.angle_to(arm_before)
         );
     }
+    // The opposite turn (the shoulder held HIGH, as the library's
+    // other-skeleton clips hold it) is left alone: lifting it out of a high
+    // rest is a source-pose matter, not a droop to fix (PLAN.md item 6).
+    let mut high = still(rig, n);
+    let up_turn = motion_core::math::Quat::from_axis_angle(fwd, -sign * 20f64.to_radians());
+    for fr in high.iter_mut() {
+        fr[clav] = Some(turned(rig, clav, up_turn));
+    }
+    let hi_before = score(&s, "idle", &times(n), &high, false);
+    assert!(hi_before.shoulders.l_m > 0.02, "{:?}", hi_before.shoulders);
+    let rep = clean(&s, &mut high);
+    assert_eq!(rep.shoulder_fix_deg, 0.0, "{rep:?}");
+    let hi_after = score(&s, "idle", &times(n), &high, false);
+    assert!((hi_after.shoulders.l_m - hi_before.shoulders.l_m).abs() < 1e-9);
+
+    // Asymmetric negative control, both directions: a steady *high*
+    // shoulder on one side with a transient *low* on the other fails the
+    // check (it pools the sides) but must not be levelled — the evidence
+    // is neither same-side nor signed.
+    let r_clav = rig.find("DEF-shoulder.R").unwrap();
+    let r_probe = turned(
+        rig,
+        r_clav,
+        motion_core::math::Quat::from_axis_angle(fwd, 20f64.to_radians()),
+    );
+    let mut rp = still(rig, 1);
+    rp[0][r_clav] = Some(r_probe);
+    let r_sign = if score(&s, "idle", &times(1), &rp, false).shoulders.r_m < 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let r_low = motion_core::math::Quat::from_axis_angle(fwd, r_sign * 20f64.to_radians());
+    let r_high = motion_core::math::Quat::from_axis_angle(fwd, -r_sign * 20f64.to_radians());
+    for (hi, lo, hi_turn, lo_turn) in [(clav, r_clav, up_turn, r_low), (r_clav, clav, r_high, turn)]
+    {
+        let mut mix = still(rig, n);
+        for fr in mix.iter_mut() {
+            fr[hi] = Some(turned(rig, hi, hi_turn));
+        }
+        // Low on 14 of 20 frames: its median is past the threshold but its
+        // signed share (0.70) is not past the steady share (0.80).
+        for fr in mix.iter_mut().skip(n - 14) {
+            fr[lo] = Some(turned(rig, lo, lo_turn));
+        }
+        let before = score(&s, "idle", &times(n), &mix, false);
+        assert!(before.shoulders.fails, "{:?}", before.shoulders);
+        let rep = clean(&s, &mut mix);
+        assert_eq!(rep.shoulder_fix_deg, 0.0, "{rep:?}");
+        let after = score(&s, "idle", &times(n), &mix, false);
+        assert!((after.shoulders.l_m - before.shoulders.l_m).abs() < 1e-9);
+        assert!((after.shoulders.r_m - before.shoulders.r_m).abs() < 1e-9);
+    }
+
+    // A shoulder that *swings across rest* — off rest on every frame
+    // (absolute share 1.0) but low on only 14 of 20 — has its median low
+    // and its absolute share past the threshold, yet its signed low share
+    // (0.70) is not: not a sustained drop, left alone.
+    let mut swing = still(rig, n);
+    for (i, fr) in swing.iter_mut().enumerate() {
+        let t = if i >= n - 6 { up_turn } else { turn };
+        fr[clav] = Some(turned(rig, clav, t));
+    }
+    let sw_before = score(&s, "idle", &times(n), &swing, false);
+    assert!(sw_before.shoulders.l_m < -0.02, "{:?}", sw_before.shoulders);
+    assert!(
+        sw_before.shoulders.steady_share > 0.9,
+        "{:?}",
+        sw_before.shoulders
+    );
+    assert!(sw_before.shoulders.fails, "{:?}", sw_before.shoulders);
+    let rep = clean(&s, &mut swing);
+    assert_eq!(rep.shoulder_fix_deg, 0.0, "{rep:?}");
+    let sw_after = score(&s, "idle", &times(n), &swing, false);
+    assert!((sw_after.shoulders.l_m - sw_before.shoulders.l_m).abs() < 1e-9);
+
+    // A single side held steadily low is fixed on that side alone.
+    let mut only_r = still(rig, n);
+    for fr in only_r.iter_mut() {
+        fr[r_clav] = Some(turned(rig, r_clav, r_low));
+    }
+    let r_before = score(&s, "idle", &times(n), &only_r, false);
+    assert!(r_before.shoulders.r_m < -0.02, "{:?}", r_before.shoulders);
+    assert!(
+        r_before.shoulders.l_m.abs() < 0.002,
+        "{:?}",
+        r_before.shoulders
+    );
+    let rep = clean(&s, &mut only_r);
+    assert!(rep.shoulder_fix_deg > 5.0, "{rep:?}");
+    let r_after = score(&s, "idle", &times(n), &only_r, false);
+    assert!(
+        r_after.shoulders.r_m.abs() < 0.005,
+        "{:?}",
+        r_after.shoulders
+    );
+    assert!(
+        r_after.shoulders.l_m.abs() < 0.002,
+        "{:?}",
+        r_after.shoulders
+    );
+
     // A shrug in one pose (only 4 of 20 frames) is left alone.
     let mut shrug = still(rig, n);
     for fr in shrug.iter_mut().take(4) {

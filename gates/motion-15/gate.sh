@@ -2,7 +2,8 @@
 # Gate for motion-15 (PLAN item 7): `clean` levels a shoulder held off its
 # rest height.
 #  - CLI fixture walk reads shoulders fails false;
-#  - planted copy (DEF-shoulder.L turned 20 deg down on every key) fails the
+#  - planted copy (DEF-shoulder.L turned 20 deg down on every key, reading
+#    low) fails the
 #    check; `clean` levels it (0 cm, fails false, shoulder_fix_deg > 0) and
 #    leaves the arm's own world rotation (DEF-upper_arm.L) as it was on
 #    every key;
@@ -64,7 +65,9 @@ doc = json.loads(data[20:20 + jlen])
 body = bytearray(data[20 + jlen + 8:])
 names = [n.get("name", "") for n in doc["nodes"]]
 node = names.index("DEF-shoulder.L")
-s = math.sin(math.radians(10.0))
+# Turned down (about -Z): the planted shoulder reads LOW (-4.7 cm), the
+# fault the hero's own clips had; `clean` levels a low-held shoulder.
+s = -math.sin(math.radians(10.0))
 c = math.cos(math.radians(10.0))
 q = (0.0, 0.0, s, c)
 anim = doc["animations"][0]

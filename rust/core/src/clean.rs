@@ -751,15 +751,20 @@ fn median(v: &mut [f64]) -> f64 {
 ///
 /// Per side, the upper-arm joint's height in the chest bone's frame
 /// (`DEF-spine.003`) against its rest height there; the clip's median
-/// offset each side, scaled by `k` to metres at reference height. When the
-/// clip is scored as holding a shoulder off rest (the same rule as the
-/// check: median past `SHOULDER_DROP_M` and the side past it on more than
-/// `SHOULDER_STEADY_SHARE` of frames), the clavicle is turned about the
-/// chest's lateral axis on every frame so that the upper-arm joint moves
-/// back to rest height by that median, and the upper arm is turned back by
-/// the same amount so the arm's own world rotation (the clip's pose) is
-/// unchanged; only the shoulder joint's height changes. A shrug inside a
-/// pose keeps its shape: the same height shift is applied on every frame.
+/// offset each side, scaled by `k` to metres at reference height. A side
+/// is levelled when its own signed evidence says it is dropped for the
+/// clip: its own median past `SHOULDER_DROP_M` **below** rest and that
+/// same side below it on more than `SHOULDER_STEADY_SHARE` of frames (the
+/// check's `fails` pools the two sides and counts an absolute held share;
+/// a pass may not: a steady high side never licenses a transient dip on
+/// the other). The clavicle is turned about the chest's lateral axis on every frame so that the
+/// upper-arm joint moves back to rest height by that median, and the upper
+/// arm is turned back by the same amount so the arm's own world rotation
+/// (the clip's pose) is unchanged; only the shoulder joint's height
+/// changes. A shrug inside a pose keeps its shape: the same height shift
+/// is applied on every frame. A shoulder held *high* (the library's
+/// other-skeleton clips) is left alone: lifting the arm out of a high rest
+/// is where the limb-in-body cost of item 6 came from (`PLAN.md`).
 fn level_shoulders(
     rig: &Rig,
     map: &Mapping,
@@ -818,27 +823,44 @@ fn level_shoulders(
     if sides.is_empty() {
         return;
     }
-    // Steady share, as the check scores it: the share of frames the worse
-    // side sits past SHOULDER_DROP_M, and a clip that fails holds *both* a
-    // side's median and that share past the thresholds.
-    let mut steady_share = 0.0f64;
-    for s in &sides {
-        if s.off_m.is_empty() {
-            continue;
-        }
-        let held = s.off_m.iter().filter(|o| o.abs() > SHOULDER_DROP_M).count() as f64
-            / s.off_m.len() as f64;
-        steady_share = steady_share.max(held);
-    }
-    let any_med = sides.iter().any(|s| s.median_m.abs() > SHOULDER_DROP_M);
-    if !(steady_share > SHOULDER_STEADY_SHARE && any_med) {
+    // Which sides to level: each side's own evidence, signed. A side is
+    // dropped when its own median sits past `SHOULDER_DROP_M` *below* rest
+    // and that same side sits below it on more than `SHOULDER_STEADY_SHARE`
+    // of the clip's frames. No pooling across sides and no absolute share:
+    // the check's `fails` takes the max absolute share over either side
+    // against either median, and a steady *high* shoulder on one side must
+    // not license levelling a transient dip on the other (below: a
+    // high-held side is left alone).
+    let dropped: Vec<bool> = sides
+        .iter()
+        .map(|s| {
+            if s.off_m.is_empty() || s.median_m >= -SHOULDER_DROP_M {
+                return false;
+            }
+            // Signed, same-side: the frames this side sits *below* rest
+            // past `SHOULDER_DROP_M`. A shoulder that swings across rest
+            // (off rest either way) is not a droop to level.
+            let low_share = s.off_m.iter().filter(|o| **o < -SHOULDER_DROP_M).count() as f64
+                / s.off_m.len() as f64;
+            low_share > SHOULDER_STEADY_SHARE
+        })
+        .collect();
+    // Only a *low*-held shoulder is levelled. A clip held *high* (the
+    // library's other-skeleton clips, +4.5..+9.8 cm) is the source's own
+    // rest slope, not a droop to lift: on the cast bench lowering those
+    // took limb-in-body frames up on all 17 rigs (9.7 -> 17.4% tune,
+    // 14.8 -> 24.6% held-out), the same trade item 6 recorded for the
+    // clavicle rest change; that is a source-pose matter (`PLAN.md`).
+    if !dropped.iter().any(|d| *d) {
         return;
     }
-    for s in &sides {
-        if s.name == "L" {
-            rep.shoulder_l_m = s.median_m;
-        } else {
-            rep.shoulder_r_m = s.median_m;
+    for (i, s) in sides.iter().enumerate() {
+        if dropped[i] {
+            if s.name == "L" {
+                rep.shoulder_l_m = s.median_m;
+            } else {
+                rep.shoulder_r_m = s.median_m;
+            }
         }
     }
     let mut max_deg = 0.0f64;
@@ -846,8 +868,8 @@ fn level_shoulders(
         // Apply one side, then recompute the world for the next (the
         // sides hang off the chest independently).
         let mut w = rig.world(fr);
-        for s in &sides {
-            if s.median_m.abs() <= SHOULDER_DROP_M {
+        for (i, s) in sides.iter().enumerate() {
+            if !dropped[i] {
                 continue;
             }
             let c_rot = w[chest].rotation();

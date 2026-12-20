@@ -281,12 +281,16 @@ stopped the rest slope being dragged on, the source's steady clavicle offset
 is still carried as clip motion.
 
 `motionforge clean --input hero.glb --output out.glb --report r.json` (the
-new pass, `docs/clean.md` §4) then `motion check` on both, sums over the
-clips, before -> after: shoulder fails 7 -> 0, worst shoulder median 4.0 ->
-3.2 cm (the seven fixed clips 0.0 cm), through-body mesh frames 682 -> 671,
-skate 47.5 -> 48.1 cm, float 145 -> 145, sink 0 -> 0, joint-limit frames
-201 -> 201, back-and-forth 9.7 -> 9.9 mm. `shoulder_fix_deg` up to 20 deg
-(`enemy-death` 17, `quirin-death` 14, `hit` and `attack_2` 9-13).
+new pass, `docs/clean.md` §4; same-side, signed sustained-drop evidence)
+then `motion check` on both, sums over the clips, before -> after: shoulder
+fails 7 -> 2, worst shoulder median 4.0 -> 3.3 cm, through-body mesh frames
+682 -> 681, skate 47.5 -> 48.1 cm, float 145 -> 145, sink 0 -> 0,
+joint-limit frames 201 -> 201, back-and-forth 9.7 -> 9.8 mm.
+`shoulder_fix_deg` up to 17 deg (`enemy-death` 17, `enemy-hit` 13,
+`attack_2` 9, `death` 13.4, `hit` 9.1, `land` 8.2). Five of the seven
+failing clips now pass; the two remaining are excluded with their numbers:
+`death` L −2.0 cm (below −1.5 cm on 63.8% of frames; swings to +4 cm at
+the end), `quirin-death` R −3.3 cm (76.7%; L −1.8 cm, 60.0%).
 
 ## Pending owner gates (not runnable here)
 

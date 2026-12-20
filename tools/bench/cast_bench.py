@@ -137,7 +137,7 @@ MEASURES = [
     ("through_cm", "deepest in body cm"),
     ("limit_share", "past-joint-limit frames %"),
     ("shoulder_fails", "clips failing the shoulder measure"),
-    ("shoulder_worst_cm", "worst shoulder median cm (side)"),
+    ("shoulder_worst_cm", "worst shoulder median cm"),
     ("rough_mm", "back-and-forth mm"),
 ]
 

@@ -853,13 +853,21 @@ commit after it.
   back the same amount so the arm's own world rotation is unchanged.
   Report `shoulder_l_cm`, `shoulder_r_cm`, `shoulder_fix_deg`;
   `--no-shoulders` opts out; `giant`'s internal clean uses shoulders off.
-- **Measured on the hero** (`clean` then `motion check`, sums): shoulder
-  fails 7 -> 0, worst median 4.0 -> 3.2 cm (the seven fixed clips 0.0 cm),
-  through-body mesh frames 682 -> 671, skate 47.5 -> 48.1 cm, float
-  145 -> 145, sink 0 -> 0, joint-limit frames 201 -> 201, back-and-forth
-  9.7 -> 9.9 mm. Known-answer test
-  `a_shoulder_held_off_rest_is_leveled_without_moving_the_arm`; gate
-  `gates/motion-15/gate.sh` (fixture walk; planted 20-deg shoulder fails
-  then cleans to 0 cm with the arm world rotation kept; Rust test;
+- **Measured on the hero** (`clean` then `motion check`, sums; the pass
+  requires same-side, signed evidence of a sustained drop — that side's
+  median below rest past 1.5 cm and that side below it on > 80% of frames,
+  not the check's pooled absolute share): shoulder fails 7 -> 2, worst
+  median 4.0 -> 3.3 cm, through-body mesh frames 682 -> 681, skate
+  47.5 -> 48.1 cm, float 145 -> 145, sink 0 -> 0, joint-limit frames
+  201 -> 201, back-and-forth 9.7 -> 9.8 mm. Six clips have a side levelled
+  (`enemy-death` 17 deg, `enemy-hit` 13, `attack_2` 9, `death` 13.4,
+  `hit` 9.1, `land` 8.2); five of the seven failing clips now pass; two
+  excluded with their numbers: `death` L −2.0 cm (63.8% below −1.5 cm;
+  swings to +4 cm at the end), `quirin-death` R −3.3 cm (76.7%; L −1.8 cm,
+  60.0%). Known-answer test
+  `a_shoulder_held_off_rest_is_leveled_without_moving_the_arm` (held low,
+  held high, shrug, swing-across-rest, asymmetric pair both directions);
+  gate `gates/motion-15/gate.sh` (fixture walk; planted 20-deg shoulder
+  fails then cleans to 0 cm with the arm world rotation kept; Rust test;
   carbon.sh). `tools/bench/cast_bench.py` gains two shoulder rows
   (`shoulder_fails`, `shoulder_worst_cm`).

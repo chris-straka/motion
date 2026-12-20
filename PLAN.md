@@ -269,9 +269,13 @@ foot paths are the same.
    same 0.6-3.5 cm low (within 0.2 cm), and the library's own skeleton
    holds the 17 other-skeleton clips +4.5..+9.8 cm high (source pose, not
    item 6: re-baking with today's `animate` gives 17 fails). `clean` now
-   levels a held shoulder by turning the clavicle about the chest's
-   lateral axis with the arm's world rotation kept: fails 7 -> 0, through-
-   body 682 -> 671, everything else unchanged.
+   levels a shoulder held low on same-side signed evidence (its own median
+   below rest past 1.5 cm and that side below it on > 80% of frames) by
+   turning the clavicle about the chest's lateral axis with the arm's world
+   rotation kept: fails 7 -> 2 (five of seven fixed; the two excluded with
+   their numbers: `death` L −2.0 cm at 63.8%, `quirin-death` R −3.3 cm at
+   76.7% — both swing across rest), through-body 682 -> 681, everything
+   else unchanged.
 8. `motion check` has no shoulder measure (joint height in the chest's
    frame against rest, steady over a clip). Adding one adds a gate.
    **Landed 2026-12-19 (`ShoulderScore`, `gates/motion-14/gate.sh`):**
