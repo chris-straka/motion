@@ -292,6 +292,24 @@ failing clips now pass; the two remaining are excluded with their numbers:
 `death` L −2.0 cm (below −1.5 cm on 63.8% of frames; swings to +4 cm at
 the end), `quirin-death` R −3.3 cm (76.7%; L −1.8 cm, 60.0%).
 
+## Stylize on the pro bench's five attack clips, and the contact guard (2026-12-20)
+
+`python3 tools/bench/pro_bench.py run --target hero=~/.cache/forge-bench/targets/RIG.glb
+--libs ual1,ual2 --clips Punch_Cross,Punch_Jab,Sword_Attack,Sword_Heavy_Combo,Sword_Regular_Combo
+--stages clean,stylize --out bench/pro/2026-12-20-stylize --jobs 2` (commit `169272b`,
+on f). Clean 2 of 5 pass (Punch_Cross, Sword_Attack), stylize 2 of 5 (the same
+two). The extra through-body frames and elbow limits come from the exaggeration
+from the clip's neutral (step 4 of `stylize_body`, forearm chain): `--exaggeration
+1.0` and `--chain forearm:1.0` clear Punch_Jab's 9 through-body frames and its
+elbow.L limit (3 of 5 pass), `--overshoot 0` leaves the 9.
+
+Kept guard: body-mode `stylize` runs the contact pass after the retime by default,
+leaving a free arm alone when its deepest mesh contact is shallower than 0.001
+heights (`--contact-min-depth`; clean's floor stays 0.02, now also overridable).
+Re-run into `bench/pro/2026-12-20-stylize-guard`: stylize 3 of 5 pass (Punch_Cross,
+Punch_Jab, Sword_Attack), clean unchanged 2 of 5. Per-clip numbers and the
+`5je56jqj` table: [pro-bench.md](pro-bench.md).
+
 ## Pending owner gates (not runnable here)
 
 - P1: a Mixamo clip plays on the biped_hero rig in the Bevy game with no

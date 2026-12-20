@@ -86,7 +86,9 @@ stylize flags:\n\
   from the clip's own neutral, feet re-planted)  --clip <name> (repeatable; default all)\n\
   --suffix <s> (keep originals, add <name><s>)  --no-replant  --key-prominence <0..1> (default 0.25)\n\
   --accent R|L|none (attack clips: that hand's stops are keys too; default R)\n\
-  --snap-speed <m/s> (less exaggeration on clips whose hand is faster; default 6, 0 = off)  --contact\n\
+  --snap-speed <m/s> (less exaggeration on clips whose hand is faster; default 6, 0 = off)\n\
+  --contact (body mode: arms out of the body after the retime; default on)  --no-contact\n\
+  --contact-min-depth <heights> (leave a free arm alone when its deepest mesh contact is shallower; default 0.001 in body mode)\n\
   --exaggeration <0..4> (default 1.35)  --chain <substr:factor> (repeatable)\n\
   --angle-threshold <rad> (default 0.15)  --min-spacing <n> (default 4)\n\
   --hold <n> (default 2)  --anticipation <0..1> (default 0.25)\n\

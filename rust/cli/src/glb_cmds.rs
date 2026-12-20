@@ -150,6 +150,7 @@ fn contact_opts(cmd: &Cmd) -> Result<Option<ContactOptions>, (i32, String)> {
             .collect();
     }
     o.ramp = crate::parse_f64(cmd, "contact-ramp", o.ramp)?;
+    o.min_depth = crate::parse_f64(cmd, "contact-min-depth", o.min_depth)?;
     if !(0.0..=2.0).contains(&o.ramp) || !(0.0..=2.0).contains(&o.weapon_length) {
         return Err((
             1,
@@ -1203,7 +1204,9 @@ pub fn cmd_clean(cmd: &Cmd) -> CmdResult {
                 if cmd.get("contact-ramp").is_none() {
                     o.ramp = 0.3;
                 }
-                o.min_depth = 0.02;
+                if cmd.get("contact-min-depth").is_none() {
+                    o.min_depth = 0.02;
+                }
                 o
             })
         } else {
@@ -1278,6 +1281,25 @@ pub fn cmd_stylize_glb(cmd: &Cmd, base: motion_core::stylize::StylizeParams) -> 
         "per-bone" => Mode::PerBone,
         other => return Err((1, format!("--mode must be body|per-bone, got '{}'", other))),
     };
+    // Body mode retimes and exaggerates, moving limbs the clean stage's
+    // contact pass had put back out of the body; keep the contact pass
+    // after the retime (off with --no-contact). A free arm is only cleared
+    // when the mesh itself is inside it (min_depth 0.001 heights, 2 mm on
+    // the 2 m hero): clearing Punch_Cross's capsule-proxy-only contact
+    // (mesh: 0 frames inside) moved the wrist 16.7 cm and took its
+    // back-and-forth from 0.26 to 1.19 mm.
+    let mut contact = if cmd.flag("contact") || mode == Mode::Body {
+        contact_opts(cmd)?
+    } else {
+        None
+    };
+    if mode == Mode::Body {
+        if let Some(o) = contact.as_mut() {
+            if cmd.get("contact-min-depth").is_none() {
+                o.min_depth = 0.001;
+            }
+        }
+    }
     let params = BodyParams {
         base,
         key_prominence: crate::parse_f64(cmd, "key-prominence", 0.25)?,
@@ -1288,11 +1310,7 @@ pub fn cmd_stylize_glb(cmd: &Cmd, base: motion_core::stylize::StylizeParams) -> 
             "none" => None,
             other => return Err((1, format!("--accent must be R|L|none, got '{}'", other))),
         },
-        contact: if cmd.flag("contact") {
-            contact_opts(cmd)?
-        } else {
-            None
-        },
+        contact,
         ..BodyParams::default()
     };
     let clips: Vec<String> = cmd

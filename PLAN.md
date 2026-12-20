@@ -290,7 +290,7 @@ foot paths are the same.
 
 - The game’s 19 humanoid clips are Quaternius UAL clips retargeted by it (`_tools/asset-pipeline.md:497-520`); `bevy/src/skeleton.rs` and `bevy/src/clip_retarget.rs` follow its standard humanoid. The game still plays the old copies: pinned hips, the old hold, no finger bones (`<game>/docs/projects.md:400-404`).
 - Tests: 223 Rust tests; 221 pass, 2 fail on purpose since a85c700 (`docs/log.md:632-640`). GitHub CI runs (public repo) and is red on main (run 44255259297, 2026-11-18). Python: `tools/tests` (4 files), `python/tests` (2), Blender smoke `blender/tests` (3).
-- Last benchmark runs: grip and readability on the three-segment rig and the five-finger rig, fleet job `y45x3xbz`, 2026-11-18. Pro bench (84 CC0 UAL clips), fleet job `5je56jqj` on f, 2026-11-13; its numbers are not written in `docs/pro-bench.md:197-199`, only "in its artifacts".
+- Last benchmark runs: grip and readability on the three-segment rig and the five-finger rig, fleet job `y45x3xbz`, 2026-11-18. Pro bench (84 CC0 UAL clips), fleet job `5je56jqj` on f, 2026-11-13; its stage table and the five `stylize` clips per clip are in `docs/pro-bench.md` ("The run with both fixes"). `stylize` re-run 2026-12-20 (commit `169272b`): 2 of 5 pass; with the contact guard (kept) 3 of 5.
 - Remote is right again (`origin` = `chris-straka/motion`, renamed on GitHub 2026-11-18; fleet's `hosts/repos.txt:109` maps the folder).
 - A separate session is writing the creature route command (`docs/creature-route.md`, commit 6567950). Not planned here.
 
@@ -300,14 +300,14 @@ foot paths are the same.
 - Pro bench (`tools/bench/pro_bench.py`): per stage, our copy against the professional clip on its own mannequin. It checks plants, hold, skate, sink, float, through-body, limits, rough, timing and pose. It can fail: on the first run, before two fixes, the hero rig passed raw 6 of 84, clean 35 of 84, stylize 0 of 5 (`docs/pro-bench.md:134-140`).
 - Rival: the pros' own clip on the pros' own body; for retarget, Make-It-Animatable (`docs/rig-rivals.md`).
 - Trust: partly. UAL is both the benchmark and the game’s clip source, so there is no held-out set. Mixamo clips may be used as a benchmark (never training) and are not used. The grip number depends on where the palm is taken to be, and that is a bone ratio, not the mesh: solver 0.55 along hand->finger root (`attack/grip.rs:47`), measure 1.0 (`readcam.rs:605`). Neither has been checked by eye at the hand camera.
-- Missing: a grip measure read from the hand's skin, judged blind with planted bad cases; a held-out clip set; the 5je56jqj table in the docs.
+- Missing: a grip measure read from the hand's skin, judged blind with planted bad cases; a held-out clip set.
 
 ### Where it falls short
 
 - The three-segment rig's sword grip: 0.345, the handle 9.1 cm from the finger root, curl 26 deg; overall sweep/cleave/backcut/thrust 0.345/0.345/0.345/0.172. The five-finger rig scores 0.966 (`docs/log.md:623-631`; fleet `y45x3xbz` per-rig grip reports). The first rig has a 3-segment hand (`Finger1..3_R`, from the rigger's hand segments) and no fingers.
 - Keypose clips on the three-segment rig (left cut) read 0.074 with grip 0 (the same job's log).
 - `FOREARM_ROLL_DEG` went from 80 to 105 for every rig (`attack/mod.rs:79`). Nothing measures forearm candy-wrapping on rigs without twist bones.
-- Stylize passes 0 of 5 attack clips on the pro bench: it adds through-body and limit frames (`docs/pro-bench.md:169-171`).
+- Stylize on the pro bench: 1 of 5 attack clips in `5je56jqj` (the exaggeration adds the through-body and elbow-limit frames, mostly on the forearm); after the contact guard (kept 2026-12-20) 3 of 5, the two sword combos still fail (float, rough; sink, rough) (`docs/pro-bench.md`, "Stylize on the five attack clips").
 - Creatures: clips only for clean four-legged bodies; `gait::parts` refuses the rest. On 34 owner creatures, 13 got clips (`docs/creature-route.md:77-94`). Any body gets an idle from `creature-clips --clips idle`; an arm named in the creature rig or the standard humanoid gets a reach from `creature-reach` (`docs/creature.md`).
 - Video to creature motion: Wan 2.2 barely moves the wolf (3.6 deg); a Seedance wolf fails the two-view check (ratio 1.14 vs 0.5) (`docs/creature.md`).
 

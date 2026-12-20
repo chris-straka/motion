@@ -173,9 +173,13 @@ Where each pass helps and hurts (hero rig):
 - **`clean --contact`** (against the retarget): same clips as `clean`;
   through-body frames 70 -> 55, limit frames +6. No clip changes side:
   `animate` had already run the contact pass.
-- **`stylize`** (attacks, against clean): none of the 5 passes. Punch_Cross
-  and Punch_Jab gain through-body and limit frames, the two sword combos
-  back-and-forth (4.7 mm against the pros' 2.5) and through-body frames.
+- **`stylize`** (attacks, against clean; job `5je56jqj`, per clip below):
+  1 of the 5 passes (`Sword_Attack`). Punch_Cross gains 3 through-body and
+  6 limit frames (elbow.L straighter than straight), Punch_Jab 7
+  through-body and 1 limit frame. Sword_Heavy_Combo floats 35 frames, adds
+  12 limit frames (head/torso turned too far) and back-and-forth 7.0 mm
+  against the pros' 1.4; Sword_Regular_Combo adds 30 through-body frames
+  and 11.3 mm against 6.7.
 
 On the mannequin (same proportions and rest pose as the source) the
 retarget passes 73 of 84 and the limits check fails 0-1 clips, against
@@ -211,7 +215,94 @@ hero rig; `stylize`: 5 attack clips):
 | retarget | 84    | 21   | 7      | 5    | 10    | 44   | 3     | 1       | 2      | 4     | 2      | 34   | 0.94       | 3.7 (3.3)     | 1017    | 50         | 70       | 0.74 (0.84)    |
 | clean    | 84    | 40   | 8      | 1    | 0     | 0    | 4     | 1       | 5      | 5     | 3      | 34   | 0.93       | 1.5 (3.3)     | 0       | 50         | 120      | 0.78 (0.84)    |
 | contact  | 84    | 40   | 8      | 1    | 0     | 0    | 4     | 1       | 5      | 5     | 3      | 34   | 0.93       | 1.5 (3.3)     | 0       | 49         | 120      | 0.77 (0.84)    |
-| stylize  | 5     | 1    | 0      | 0    | 0     | 0    | 1     | 3       | 2      | 2     | 0      | 0    | -          | - (-)         | -2      | 45         | 20       | 4.20 (2.45)    |
+| stylize  | 5     | 1    | 0      | 0    | 0     | 0     | 1     | 3       | 2      | 2     | 0      | 0    | -          | - (-)         | -2      | 45         | 20       | 4.20 (2.45)    |
+
+The five attack clips at `stylize` in job `5je56jqj` (against `clean`, same
+run; `limits (which)` lists frames per joint, a frame can have several):
+
+| clip              | clean | stylize | fail                              | through | limits         | rough mm (pro) |
+| ----------------- | ----- | ------- | --------------------------------- | ------- | -------------- | -------------- |
+| Punch_Cross       | pose  | fail    | through, limits                   | 3       | 6 elbow.L      | 0.31 (0.10)    |
+| Punch_Jab         | pose  | fail    | through                           | 7       | 1 elbow.L      | 0.96 (0.95)    |
+| Sword_Attack      | pass  | pass    | -                                 | 0       | 1 torso        | 1.35 (3.15)    |
+| Sword_Heavy_Combo | fail  | fail    | float, limits, rough              | 5       | 12 head/torso  | 7.01 (1.39)    |
+| Sword_Regular_Combo | fail | fail   | through, rough                   | 30      | 0              | 11.34 (6.66)   |
+
+`limit` names: elbow.L = elbow.L straighter than straight; torso = torso
+turned too far; head/torso = head turned too far 9, torso turned too far 8,
+knee.R bent sideways 2, elbow.R straighter than straight 2.
+
+## Stylize on the five attack clips, re-run and contact guard (2026-12-20, commit `169272b`)
+
+Re-ran only that stage with the current binary, same clips, clean from the
+same stage (`python3 tools/bench/pro_bench.py run --target
+hero=~/.cache/forge-bench/targets/RIG.glb --libs ual1,ual2 --clips
+Punch_Cross,Punch_Jab,Sword_Attack,Sword_Heavy_Combo,Sword_Regular_Combo
+--stages clean,stylize --out bench/pro/2026-12-20-stylize --jobs 2`).
+`clean` passes 2 of 5 (Punch_Cross, Sword_Attack); `stylize` passes 2 of 5
+(the same two).
+
+| clip              | clean | clean through/limits | clean rough mm | stylize | through | limits (which)        | rough mm (pro) | float | sink |
+| ----------------- | ----- | -------------------- | -------------- | ------- | ------- | --------------------- | -------------- | ----- | ---- |
+| Punch_Cross       | pass  | 0 / 0                | 0.40           | pass    | 0       | 1 elbow.R             | 0.26 (0.10)    | 0     | 0    |
+| Punch_Jab         | pose  | 0 / 0                | 0.77           | fail    | 9       | 2 elbow.L             | 0.21 (0.95)    | 0     | 0    |
+| Sword_Attack      | pass  | 0 / 0                | 2.91           | pass    | 0       | 1 torso               | 1.38 (3.15)    | 0     | 0    |
+| Sword_Heavy_Combo | fail  | 0 / 0                | 1.49           | fail    | 1       | 3 knee.R 2, elbow.R 2 | 7.05 (1.39)    | 34    | -4   |
+| Sword_Regular_Combo | fail | 10 / 0              | 5.11           | fail    | 10      | 6 elbow.L 3, elbow.R 3 | 14.43 (6.66)  | 5     | 7    |
+
+Fail sets: clean Punch_Cross `[]`, Punch_Jab `[pose]`, Sword_Attack `[]`,
+Sword_Heavy_Combo `[plants, float, pose]`, Sword_Regular_Combo
+`[plants, through, pose]`; stylize as in the `fail` column of the table
+above (`[]`, `[through, limits]`, `[]`, `[float, rough]`, `[sink, through,
+limits, rough]`).
+
+**What adds the through-body frames and the elbow limits: the exaggeration
+(step 4 of `stylize_body`, amplification from the clip's own neutral),
+mostly on the forearm; not the retime (step 3) and not the clean result.**
+Probes on the same clean GLBs (same `check`/`compare` as the bench):
+
+| stylize flags             | passes | Punch_Jab through / limits | Punch_Cross limits | through, 5 clips |
+| ------------------------- | ------ | -------------------------- | ------------------ | ---------------- |
+| none (`169272b`)          | 2      | 9 / 2                      | 1 elbow.R          | 0, 9, 0, 1, 10   |
+| `--overshoot 0`           | 2      | 9 / 0                      | 1 elbow.R          | 0, 9, 0, 1, 9    |
+| `--exaggeration 1.0`      | 3      | 0 / 0                      | 0                  | 0, 0, 0, 0, 5    |
+| `--chain forearm:1.0`     | 3      | 0 / 0                      | 0                  | 0, 0, 0, 0, 10   |
+| `--chain upper_arm:1.0`   | 1      | 9 / 2                      | 1 elbow.R          | 10, 9, 0, 1, 9   |
+| `--contact` (no floor)    | 2      | 0 / 1 elbow.L              | 0                  | 0, 0, 0, 0, -1   |
+| guard (below)             | 3      | 0 / 1 elbow.L              | 1 elbow.R          | 0, 0, 0, 0, -1   |
+
+`--overshoot 0` leaves Punch_Jab's 9 through-body frames, so the time warp
+is not the source; `--exaggeration 1.0` and `--chain forearm:1.0` clear
+Punch_Jab's through-body frames and its elbow.L limit (Punch_Cross's
+elbow.R limit too). Clean has through 0 on four of the five (10 on
+Sword_Regular_Combo), so it is not the clean stage losing a cleared arm,
+it is the stylizer's amplification of it. `--chain upper_arm:1.0` makes
+through-body worse (Punch_Cross 10).
+
+**Guard, kept:** body-mode `stylize` now runs the contact pass after its
+retime by default (`--no-contact` skips it; `--contact-min-depth`
+overrides the floor), and leaves a free arm alone when its deepest mesh
+contact is shallower than 0.001 heights (2 mm on the 2 m hero). Re-ran
+the same command into `bench/pro/2026-12-20-stylize-guard`: `stylize`
+passes 3 of 5 (Punch_Cross, Punch_Jab, Sword_Attack), clean is unchanged
+(2 of 5); the stylize parameters (exaggeration, timing, keys) are
+untouched.
+
+| clip              | stylize | through | limits (which)            | rough mm (pro) | float | sink |
+| ----------------- | ------- | ------- | ------------------------- | -------------- | ----- | ---- |
+| Punch_Cross       | pass    | 0       | 1 elbow.R                 | 0.26 (0.10)    | 0     | 0    |
+| Punch_Jab         | pass    | 0       | 1 elbow.L                 | 1.00 (0.95)    | 0     | 0    |
+| Sword_Attack      | pass    | 0       | 1 torso                   | 1.38 (3.15)    | 0     | 0    |
+| Sword_Heavy_Combo | fail    | 0       | 3 knee.R 2, elbow.R 2     | 7.06 (1.39)    | 34    | -4   |
+| Sword_Regular_Combo | fail  | -1      | 3 wrist.R 1, elbow.R 2    | 11.95 (6.66)   | 5     | 7    |
+
+Left failing: Sword_Heavy_Combo floats 34 frames (clean already floats
+39) and back-and-forth 7.06 mm against the pros' 1.39; Sword_Regular_Combo
+sinks 7 frames and back-and-forth 11.95 mm against 6.66. Without the
+depth floor the same `--contact` pass failed Punch_Cross on roughness
+(0.26 -> 1.19 mm): its capsule proxies touched for 15 frames (4.7 cm) with
+the mesh 0 frames inside, and clearing that moved the wrist 16.7 cm;
+Punch_Jab's mesh is 9 frames / 2.4 cm inside, so the floor clears it.
 
 ## Dev + held-out Mixamo run (2026-11-19, fleet job `js23pxq6`)
 

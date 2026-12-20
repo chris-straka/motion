@@ -52,6 +52,17 @@ Body mode (`rust/core/src/stylize_body.rs`):
    follow the warp; inside one, the ankle goes back to the original's
    position at that source time and the foot to its rotation, by leg IK,
    eased over 3 frames (`--no-replant` to skip).
+6. **Arms out of the body**: the retime and the exaggeration push arms
+   that `animate`/`clean` cleared back through the body, so body-mode
+   `stylize` runs the contact pass after them by default (same pass as
+   `clean --contact`; `--no-contact` skips it, `--contact-min-depth`
+   overrides the floor). A free arm is left alone when its deepest mesh
+   contact is shallower than 0.001 heights (`--contact-min-depth`, 2 mm on
+   the 2 m hero): on the pro bench's five attack clips clearing
+   Punch_Cross's capsule-proxy-only touch (mesh 0 frames inside) moved
+   the wrist 16.7 cm and took its back-and-forth from 0.26 to 1.19 mm,
+   while Punch_Jab's mesh (9 frames, 2.4 cm inside) is cleared and the
+   clip passes (`docs/pro-bench.md`, "Stylize on the five attack clips").
 
 Translations follow the warp (no exaggeration or overshoot), so root
 travel ends where it ended. Body mode is for attacks and other one-off
