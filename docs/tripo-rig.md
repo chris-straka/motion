@@ -30,8 +30,9 @@ Exit 0: the best try passes `meshweights`'s gate (no failing finding) and
      model's largest side are filled, the new faces taking the colour
      beside them. Longer rims are taken for openings that are meant and
      left; the report lists found, filled and left.
-   - Triangles are cut to the class budget (hero 14,000, npc 7,500,
-     monster 18,000), keeping UVs. Textures leave as PNG, 1024 a side at
+   - Triangles are cut to the class's clean target (`rfcheck --print-budget --class C`
+     prints `clean_tris_per_mesh`: 93% of the class cap; hero 23,250, npc 7,440,
+     monster 18,600), keeping UVs. Textures leave as PNG, 1024 a side at
      most: Tripo's are JPEG, which the glTF exporter passes through and
      the game's Bevy build doesn't decode (rfcheck `B_IMAGE_CODEC`).
 2. **Rig**: `skintokens rig`, once per seed.

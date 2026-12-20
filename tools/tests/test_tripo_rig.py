@@ -29,6 +29,36 @@ class PickBest(unittest.TestCase):
         self.assertIsNone(tripo_rig.pick_best([t(1, 0.0, rigged=False)]))
 
 
+class ClassTris(unittest.TestCase):
+    def test_reads_the_clean_target_from_rfcheck(self):
+        import json
+        import stat
+        import subprocess
+        import tempfile
+        d = tempfile.mkdtemp()
+        rf = os.path.join(d, "rfcheck")
+        with open(rf, "w") as fh:
+            fh.write("#!/bin/sh\n")
+            fh.write("cat <<'EOF'\n")
+            fh.write(json.dumps({"class": "monster", "max_tris_per_mesh": 20000, "clean_tris_per_mesh": 18600}) + "\n")
+            fh.write("EOF\n")
+        os.chmod(rf, os.stat(rf).st_mode | stat.S_IEXEC)
+        self.assertEqual(tripo_rig.class_tris(rf, "monster"), 18600)
+
+    def test_missing_clean_target_is_loud(self):
+        import json
+        import stat
+        import tempfile
+        d = tempfile.mkdtemp()
+        rf = os.path.join(d, "rfcheck")
+        with open(rf, "w") as fh:
+            fh.write("#!/bin/sh\necho '%s'\n" % json.dumps({"max_tris_per_mesh": 20000}))
+        os.chmod(rf, os.stat(rf).st_mode | stat.S_IEXEC)
+        with self.assertRaises(SystemExit) as cm:
+            tripo_rig.class_tris(rf, "monster")
+        self.assertIn("clean_tris_per_mesh", str(cm.exception))
+
+
 class StepFailures(unittest.TestCase):
     def test_a_failed_animate_fails_the_try(self):
         try_ = {"pass": True, "fails": [], "animate": {"code": 3, "secs": 1.0, "error": "no hips bone found"}}

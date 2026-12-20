@@ -86,7 +86,7 @@ with open(sys.argv[sys.argv.index("--output") + 1], "wb") as f:
             rf = os.path.join(d, "rfcheck")
             _write_exe(rf, """
 import json, sys
-print(json.dumps({"max_tris_per_mesh": 15000} if "--print-budget" in sys.argv else {"diags": []}))
+print(json.dumps({"max_tris_per_mesh": 15000, "clean_tris_per_mesh": 13950} if "--print-budget" in sys.argv else {"diags": []}))
 """)
             wf = os.path.join(d, "weights")
             _write_exe(wf, """

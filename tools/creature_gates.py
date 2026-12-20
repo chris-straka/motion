@@ -15,7 +15,7 @@ otherwise; exit 2 when the file cannot be read.
 | gate | check | what fails it |
 | --- | --- | --- |
 | 2 | `contract` | `rfcheck --class monster` exits non-zero |
-| 2 | `tris` | more than 20,000 triangles in the scene, counted from the GLB here (rfcheck's monster budget; its `P_TRIS` is only a warning) |
+| 2 | `tris` | more than the monster triangle cap (from `rfcheck --print-budget --class monster`, `max_tris_per_mesh`, read here; its `P_TRIS` is only a warning), counted from the GLB |
 | 2 | `holes` | any open rim, after welding seams: a monster's skin is closed, and an open rim is a see-through gap from some side (the clean step fills rims up to 8% of the largest side and calls longer ones meant openings; a monster has none) |
 | 3 | `skeleton` | `creature-rig check` exits non-zero or does not pass |
 | 3 | `anatomy` | `creature-bench anatomy` has any failing finding (`B_SWAPPED`, `B_NO_LEG`, ...) |
@@ -52,7 +52,29 @@ import subprocess
 import sys
 import tempfile
 
-TRI_BUDGET = 20000
+TRI_BUDGET = 20000  # fallback when rfcheck --print-budget is unavailable
+
+
+def monster_budget(rfcheck):
+    """The monster triangle cap from `rfcheck --print-budget --class monster`
+    (`max_tris_per_mesh`), the one place a budget is set; TRI_BUDGET if rfcheck
+    is missing or prints no JSON."""
+    if not rfcheck:
+        return TRI_BUDGET
+    code, out, _ = run([rfcheck, "--print-budget", "--class", "monster"], timeout=60)
+    if code != 0:
+        return TRI_BUDGET
+    for line in out.splitlines():
+        try:
+            b = json.loads(line.strip())
+        except ValueError:
+            continue
+        cap = b.get("max_tris_per_mesh")
+        if isinstance(cap, int) and cap > 0:
+            return cap
+    return TRI_BUDGET
+
+
 WEIGHT_SUM_TOL = 0.001
 MAX_INFLUENCES = 4
 CLIP_MIN_SECONDS = 0.25
@@ -382,7 +404,8 @@ def check(glb, work, quiet=False):
     else:
         put("contract", False, ["rfcheck"], None, fails=["rfcheck not found"])
     n = count_tris(g)
-    put("tris", n <= TRI_BUDGET, ["count triangles in the GLB"], 0, tris=n, budget=TRI_BUDGET)
+    budget = monster_budget(t["rfcheck"])
+    put("tris", n <= budget, ["count triangles in the GLB"], 0, tris=n, budget=budget)
     rims = open_rims(g)
     put("holes", not rims, ["open rims after welding"], 0, open_rims=len(rims), open_edges=sum(r[1] for r in rims),
         largest_rim_share=round(max((r[0] for r in rims), default=0.0), 4))

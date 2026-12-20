@@ -56,19 +56,22 @@ import subprocess
 import sys
 import time
 
-# Triangle budgets a little under rfcheck's per-class caps (seams split
-# vertices on export, and the cap is per mesh).
-# The clean step's triangle target per class: 93% of rfcheck's class
-# budget (`rfcheck --print-budget --class C`, the one place a budget is set;
-# 14,000 of the hero's 15,000 before 2026-11-19, when it became 25,000).
-CLEAN_SHARE = 0.93
+# Triangle budgets come from rfcheck (`rfcheck --print-budget --class C`),
+# the one place a budget is set: `clean_tris_per_mesh` is the clean step's
+# target (93% of the class cap, seams split vertices on export and the cap
+# is per mesh). Nothing is copied here.
 
 
 def class_tris(rfcheck, klass):
     r = subprocess.run([rfcheck, "--print-budget", "--class", klass], capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit(f"rfcheck gave no {klass} budget: {r.stderr.strip()}")
-    return int(CLEAN_SHARE * json.loads(r.stdout)["max_tris_per_mesh"])
+    b = json.loads(r.stdout)
+    if "clean_tris_per_mesh" not in b:
+        raise SystemExit(
+            f"rfcheck {klass} budget has no clean_tris_per_mesh (needs rfcheck with --print-budget's clean target)"
+        )
+    return b["clean_tris_per_mesh"]
 
 
 def find(name, explicit, env, fallbacks, first=(), required=True):

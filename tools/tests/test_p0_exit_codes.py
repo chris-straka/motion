@@ -119,7 +119,7 @@ sys.exit(0)
             write_exec(rf, """
 import json, sys
 if "--print-budget" in sys.argv:
-    print(json.dumps({"max_tris_per_mesh": 15000}))
+    print(json.dumps({"max_tris_per_mesh": 15000, "clean_tris_per_mesh": 13950}))
 else:
     print(json.dumps({"diags": []}))
 sys.exit(0)

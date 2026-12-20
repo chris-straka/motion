@@ -61,6 +61,23 @@ class Fixtures(unittest.TestCase):
                     self.assertGreater(cg.count_tris(g), cg.TRI_BUDGET)
                     self.assertEqual(cg.weight_stats(g)["verts_off_sum"], 0)
 
+    def test_monster_budget_reads_rfcheck_and_falls_back(self):
+        import stat
+        import tempfile
+        d = tempfile.mkdtemp()
+        rf = os.path.join(d, "rfcheck")
+        with open(rf, "w") as fh:
+            fh.write("#!/bin/sh\necho '%s'\n" % json.dumps({"max_tris_per_mesh": 20000}))
+        os.chmod(rf, os.stat(rf).st_mode | stat.S_IEXEC)
+        self.assertEqual(cg.monster_budget(rf), 20000)
+        self.assertEqual(cg.monster_budget(""), cg.TRI_BUDGET)
+        self.assertEqual(cg.monster_budget(os.path.join(d, "missing")), cg.TRI_BUDGET)
+        bad = os.path.join(d, "bad")
+        with open(bad, "w") as fh:
+            fh.write("#!/bin/sh\necho not-json\n")
+        os.chmod(bad, os.stat(bad).st_mode | stat.S_IEXEC)
+        self.assertEqual(cg.monster_budget(bad), cg.TRI_BUDGET)
+
     def test_game_clip_rule(self):
         cl = [{"name": "walk_spot", "seconds": 1, "turn_deg": 9}, {"name": "Walk", "seconds": 1, "turn_deg": 9},
               {"name": "bite_2", "seconds": 1, "turn_deg": 20}]
