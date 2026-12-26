@@ -53,9 +53,9 @@ acos, exp}` instead of the `f64` methods (Apple's and glibc's libm
 
 ## Checks
 
-- `cd rust && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test --locked --release`
+- `cd rust && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings`
   must be green with zero warnings. CI (`.github/workflows/ci.yml`, green on
-  `main`) runs it on Linux x86_64 and macOS arm64 — including
+  `main`) runs it and `cargo test` on Linux x86_64 and macOS arm64 — including
   `python3 tools/bench/pro_bench.py planted` — so goldens must be
   byte-identical on both.
 - Guarded Carbon/Neon gate: `bash tools/gate/carbon.sh` verifies scope
